@@ -6,11 +6,9 @@ import SwiftUI
 /// invented figures.
 struct CoachFocusHeader: View {
     let model: CoachFocusModel
-    /// Colours the readiness numeral; pillars colour by their own score band.
     let decision: Decision
     let isReadiness: Bool
     let onShowHistory: () -> Void
-    let onClose: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -18,13 +16,8 @@ struct CoachFocusHeader: View {
     @State private var shownScore = 0
     @State private var scoreVisible = false
 
-    private var scoreColor: Color {
-        isReadiness ? decision.band.color : ScoreBand(score: Double(model.score)).color
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            topRow
             scoreRow
             if !model.pillarScores.isEmpty { pillarRow }
             if !model.factors.isEmpty {
@@ -45,26 +38,6 @@ struct CoachFocusHeader: View {
 
     // MARK: Pieces
 
-    private var topRow: some View {
-        HStack(alignment: .center) {
-            Text(model.title)
-                .font(Typeface.sectionTitle)
-                .foregroundStyle(Palette.textSecondary)
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 16)
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Palette.textSecondary)
-                    .frame(minWidth: Space.target, minHeight: Space.target)
-                    .background(Palette.surfaceHi, in: Circle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Close")
-        }
-    }
-
     private var scoreRow: some View {
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
@@ -72,7 +45,7 @@ struct CoachFocusHeader: View {
         return layout {
             Text("\(shownScore)")
                 .font(Typeface.numeral(numeralSize))
-                .foregroundStyle(scoreColor)
+                .foregroundStyle(CoachPaper.ink)
                 .contentTransition(.numericText(value: Double(shownScore)))
                 .opacity(scoreVisible ? 1 : 0)
                 .minimumScaleFactor(0.6)
@@ -81,11 +54,11 @@ struct CoachFocusHeader: View {
                 Text(decision.title.uppercased())
                     .font(Typeface.verdict)
                     .tracking(Typeface.verdictTracking)
-                    .foregroundStyle(decision.band.color)
+                    .foregroundStyle(CoachPaper.accent)
             } else if let weight = model.weightLabel {
                 Text(weight)
                     .font(.subheadline)
-                    .foregroundStyle(Palette.textSecondary)
+                    .foregroundStyle(CoachPaper.secondary)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -107,15 +80,15 @@ struct CoachFocusHeader: View {
                 HStack(spacing: 8) {
                     Image(systemName: pillar.systemImage)
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(pillar.color)
+                        .foregroundStyle(CoachPaper.accent)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 0) {
                         Text("\(score)")
                             .font(Typeface.value)
-                            .foregroundStyle(ScoreBand(score: Double(score)).numeralColor)
+                            .foregroundStyle(CoachPaper.ink)
                         Text(pillar.title)
                             .font(.footnote)
-                            .foregroundStyle(Palette.textSecondary)
+                            .foregroundStyle(CoachPaper.secondary)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -130,7 +103,7 @@ struct CoachFocusHeader: View {
             ForEach(model.fallbackDrivers, id: \.self) { text in
                 Text(text)
                     .font(.subheadline)
-                    .foregroundStyle(Palette.textSecondary)
+                    .foregroundStyle(CoachPaper.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -145,7 +118,7 @@ struct CoachFocusHeader: View {
                     .accessibilityHidden(true)
             }
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Palette.accent)
+            .foregroundStyle(CoachPaper.accent)
             .frame(minHeight: Space.target)
             .contentShape(Rectangle())
         }
@@ -179,7 +152,7 @@ struct CoachFactorBar: View {
     private var comparison: MetricComparison { factor.comparison }
     private var metric: VitalMetric { factor.metric }
     private var fillColor: Color {
-        comparison.tone == .neutral ? Palette.textSecondary : comparison.tone.color
+        CoachPaper.rail
     }
 
     var body: some View {
@@ -205,16 +178,16 @@ struct CoachFactorBar: View {
         return layout {
             Text(metric.title)
                 .font(.subheadline)
-                .foregroundStyle(Palette.textSecondary)
+                .foregroundStyle(CoachPaper.secondary)
             if typeSize.isAccessibilitySize == false { Spacer(minLength: 8) }
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(comparison.todayText)
                     .font(Typeface.value)
-                    .foregroundStyle(Palette.textPrimary)
+                    .foregroundStyle(CoachPaper.ink)
                 if let unit = metric.unit {
                     Text(unit)
                         .font(.footnote)
-                        .foregroundStyle(Palette.textSecondary)
+                        .foregroundStyle(CoachPaper.secondary)
                 }
             }
         }
@@ -231,13 +204,13 @@ struct CoachFactorBar: View {
             let width = geo.size.width
             let fill = min(max((comparison.today ?? 0) / scaleMax, 0), 1)
             ZStack(alignment: .leading) {
-                Capsule().fill(Palette.track)
+                Capsule().fill(CoachPaper.rule)
                 Capsule()
                     .fill(fillColor)
                     .frame(width: max(width * fill * ((revealed || reduceMotion) ? 1 : 0), 0))
                 if let normal = comparison.normal {
                     Capsule()
-                        .fill(Palette.textPrimary.opacity(0.85))
+                        .fill(CoachPaper.ink.opacity(0.85))
                         .frame(width: 2, height: 14)
                         .offset(x: min(max(width * normal / scaleMax - 1, 0), width - 2))
                 }
@@ -253,10 +226,10 @@ struct CoachFactorBar: View {
 
     private var comparisonLine: Text? {
         guard let normalText = comparison.normalCaption else { return nil }
-        var line = Text(normalText).foregroundStyle(Palette.textSecondary)
+        var line = Text(normalText).foregroundStyle(CoachPaper.secondary)
         if let delta = comparison.deltaText {
-            line = line + Text("  ·  ").foregroundStyle(Palette.textTertiary)
-                + Text(delta).foregroundStyle(comparison.tone.color == Palette.textTertiary ? Palette.textSecondary : comparison.tone.color)
+            line = line + Text("  ·  ").foregroundStyle(CoachPaper.secondary)
+                + Text(delta).foregroundStyle(CoachPaper.secondary)
         }
         return line.font(.footnote.weight(.medium))
     }
@@ -309,10 +282,10 @@ struct CoachTrend: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Last 7 days · \(metric.title)")
                 .font(.footnote)
-                .foregroundStyle(Palette.textTertiary)
+                .foregroundStyle(CoachPaper.secondary)
             TrendLine(values: values)
                 .trim(from: 0, to: reduceMotion ? 1 : drawn)
-                .stroke(Palette.textSecondary, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                .stroke(CoachPaper.secondary, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                 .overlay { latestDot }
                 .frame(height: 40)
                 .opacity(reduceMotion ? Double(drawn) : 1)
@@ -334,7 +307,7 @@ struct CoachTrend: View {
             if values.last.flatMap({ $0 }) != nil,
                let point = TrendLine.runs(values, in: CGRect(origin: .zero, size: geo.size)).last?.last {
                 Circle()
-                    .fill(Palette.textPrimary)
+                    .fill(CoachPaper.ink)
                     .frame(width: 8, height: 8)
                     .position(point)
                     .opacity(drawn >= 1 ? 1 : 0)
