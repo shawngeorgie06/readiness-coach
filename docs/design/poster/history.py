@@ -8,7 +8,7 @@ CW = 288
 HRV = [50, 52, 54, 49, 51, 52, 55, 50, 53, 51, 49, 52, 54, 50, 52, 53, 51, 49,
        52, 54, 51, 52, 50, 49, 47, 45, 43, 41]
 # Daily strain, 0-10 scale. Placeholder: no backend series yet.
-LOAD = [3, 5, 2, 6, 3, 0, 4, 3, 6, 2, 5, 3, 0, 4, 3, 5, 2, 6, 3, 0, 4, 2, 3, 2, 8, 3, 2, 1]
+LOAD = [3, 5, 2, 6, 3, 0, 4, 3, 6, 2, 5, 3, 0, 4, 3, 5, 2, 6, 3, 0, 4, 2, 3, 2, 3, 8, 2, 1]
 
 
 def hm(h):
@@ -144,6 +144,6 @@ EXTRA = f'''<style>
 
 cells = [('History', 'pushed from Today', TREND), ('History · scrolled', 'the three inputs', SCROLLED)]
 html = "".join(f'<div class="cell"><div class="cap"><b>{t}</b>{c}</div>{STYLE}{EXTRA}{h.replace("{SB}", gen.sb(INK))}</div>' for t, c, h in cells)
-with open(os.path.join(OUT, 'history.html'), 'w') as f:
+with open(os.path.join(OUT, 'history.html'), 'w', encoding='utf-8') as f:
     f.write(f'<!doctype html><html><head><meta charset="utf-8">{gen.FONTS}{gen.BASE}</head><body><div class="pair">{html}</div></body></html>')
 print('ok', R_AVG, push, maint, rec, w_ready, [hm(s) for s in w_sleep], len(long_n), round(avg(long_n)), len(short_n), round(avg(short_n)))

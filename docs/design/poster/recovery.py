@@ -106,6 +106,6 @@ EXTRA = f'''<style>
 
 cells = [('Recovery', 'top of the tab', BODY), ('Recovery · scrolled', 'resting HR and the week', SCROLLED)]
 html = "".join(f'<div class="cell"><div class="cap"><b>{t}</b>{c}</div>{STYLE}{EXTRA}{h.replace("{SB}", gen.sb(INK))}</div>' for t, c, h in cells)
-with open(os.path.join(OUT, 'recovery.html'), 'w') as f:
+with open(os.path.join(OUT, 'recovery.html'), 'w', encoding='utf-8') as f:
     f.write(f'<!doctype html><html><head><meta charset="utf-8">{gen.FONTS}{gen.BASE}</head><body><div class="pair">{html}</div></body></html>')
 print('ok')

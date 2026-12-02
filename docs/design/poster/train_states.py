@@ -60,7 +60,7 @@ MOVED = screen(
     f'''<div class="week"><span class="lab">Coming up</span>
   <div class="r"><span><b>SUN</b>&nbsp; Hard intervals</span><span>52 min</span></div>
   <div class="r"><span><b>MON</b>&nbsp; Rest</span><span>—</span></div>
-  <div class="r" style="border-bottom:2px solid {INK}"><span><b>TUE</b>&nbsp; Moderate session</span><span>40 min</span></div>
+  <div class="r" style="border-bottom:2px solid {INK}"><span><b>TUE</b>&nbsp; Short intervals</span><span>48 min</span></div>
  </div>''')
 
 KEPT = screen(
@@ -87,6 +87,6 @@ EXTRA = '''<style>
 
 cells = [('Train · moved', 'after “Move to Sunday”', MOVED), ('Train · kept', 'after “Keep it today”', KEPT)]
 body = "".join(f'<div class="cell"><div class="cap"><b>{t}</b>{c}</div>{STYLE}{EXTRA}{h.replace("{SB}", gen.sb(INK))}</div>' for t, c, h in cells)
-with open(os.path.join(OUT, 'train_states.html'), 'w') as f:
+with open(os.path.join(OUT, 'train_states.html'), 'w', encoding='utf-8') as f:
     f.write(f'<!doctype html><html><head><meta charset="utf-8">{gen.FONTS}{gen.BASE}</head><body><div class="pair">{body}</div></body></html>')
 print('ok')

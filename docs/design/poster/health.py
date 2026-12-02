@@ -112,6 +112,6 @@ def page(cells):
     return f'<!doctype html><html><head><meta charset="utf-8">{gen.FONTS}{gen.BASE}</head><body><div class="pair">{body}</div></body></html>'
 
 
-with open(os.path.join(OUT, 'health.html'), 'w') as f:
+with open(os.path.join(OUT, 'health.html'), 'w', encoding='utf-8') as f:
     f.write(page([('Today', 'health first', TODAY), ('Train', 'the workout lives here', TRAIN)]))
 print('ok')

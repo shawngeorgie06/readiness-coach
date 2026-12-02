@@ -354,12 +354,12 @@ def phone(key):
 
 if __name__ == "__main__":  # writes the other style explorations; not needed for the Poster screens
     for key in PHONES:
-        with open(os.path.join(OUT, f'{key}.html'), 'w') as f:
+        with open(os.path.join(OUT, f'{key}.html'), 'w', encoding='utf-8') as f:
             f.write(f'<!doctype html><html><head><meta charset="utf-8">{FONTS}{BASE}</head><body><div class="pair"><div class="cell">{phone(key)}</div></div></body></html>')
 
     pairs = [('dark-tech', 'editorial-minimal'), ('brutalist-industrial', 'retro-print'), ('playful-color', 'japanese-minimal')]
     for i, pr in enumerate(pairs, 1):
         cells = "".join(f'<div class="cell"><div class="cap"><b>{PHONES[k][3]}</b>{PHONES[k][2]}</div>{phone(k)}</div>' for k in pr)
-        with open(os.path.join(OUT, f'pair{i}.html'), 'w') as f:
+        with open(os.path.join(OUT, f'pair{i}.html'), 'w', encoding='utf-8') as f:
             f.write(f'<!doctype html><html><head><meta charset="utf-8">{FONTS}{BASE}</head><body><div class="pair">{cells}</div></body></html>')
     print('ok')

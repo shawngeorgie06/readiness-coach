@@ -90,7 +90,7 @@ SLEEP = f'''<div class="ph pc">{{SB}}
  {TOP}
  <h1>Tonight,<br>bed by<br><span class="hl">10:45</span>.</h1>
  <div class="hero"><div class="stk"><span>ASLEEP</span><b style="font-size:28px">6:12</b><span>HOURS</span></div></div>
- <p class="lede">You fell asleep at 12:52 AM, almost two hours past your usual time, and the alarm cut your last REM cycle short.</p>
+ <p class="lede">You fell asleep at 12:52 AM, almost two hours past your usual time, so REM came up short.</p>
  <div class="blk"><div class="lab" style="margin-bottom:6px">Last night · 12:40 – 7:06 AM</div>{LEGEND_N}
   <div style="margin-top:14px">{night_chart()}</div></div>
  <div class="sec"><span class="lab">Stages</span>
@@ -125,6 +125,6 @@ EXTRA = '''<style>
 
 cells = [('Sleep', 'top of the tab', SLEEP), ('Sleep · scrolled', 'the two-week view', TREND)]
 body = "".join(f'<div class="cell"><div class="cap"><b>{t}</b>{c}</div>{STYLE}{EXTRA}{h.replace("{SB}", gen.sb(INK))}</div>' for t, c, h in cells)
-with open(os.path.join(OUT, 'sleep.html'), 'w') as f:
+with open(os.path.join(OUT, 'sleep.html'), 'w', encoding='utf-8') as f:
     f.write(f'<!doctype html><html><head><meta charset="utf-8">{gen.FONTS}{gen.BASE}</head><body><div class="pair">{body}</div></body></html>')
 print('ok', hm(avg_asleep), clock(avg_bed), hm(spread), under7, [clock(w) for w in WAKE[-2:]])
