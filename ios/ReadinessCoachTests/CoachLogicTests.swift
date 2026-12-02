@@ -388,3 +388,19 @@ final class CoachLogicTests: XCTestCase {
         XCTAssertFalse(convo.isAtCap)
     }
 }
+
+final class CoachReplyLeadTests: XCTestCase {
+    func testEndsLeadBeforeParagraphBreak() throws {
+        let text = "Train easy today.\n\nCheck your recovery tomorrow."
+        let end = try XCTUnwrap(CoachReplyLead.end(in: text))
+        XCTAssertEqual(String(text[..<end]), "Train easy today.")
+        XCTAssertEqual(String(text[end...]), "\n\nCheck your recovery tomorrow.")
+    }
+
+    func testLeavesListsAndHeadingsInBody() {
+        for text in ["1. Sleep was short.\n2. HRV fell.", "  2) HRV fell.", "* HRV fell.",
+                     "- HRV fell.", "• HRV fell.", "+ HRV fell.", "# Recovery"] {
+            XCTAssertNil(CoachReplyLead.end(in: text), text)
+        }
+    }
+}

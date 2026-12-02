@@ -138,6 +138,7 @@ struct CoachScreen: View {
             }
         }
         .foregroundStyle(CoachPaper.ink)
+        .tint(CoachPaper.accent)
         .background(CoachPaper.background.ignoresSafeArea())
         .presentationBackground(CoachPaper.background)
         .preferredColorScheme(.light)
@@ -176,6 +177,7 @@ struct CoachScreen: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityValue(showsReadinessDetails ? "Expanded" : "Collapsed")
             .accessibilityHint(showsReadinessDetails ? "Hides score and history" : "Shows score and history")
         }
     }
@@ -191,7 +193,6 @@ struct CoachScreen: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Close coach")
     }
 
     private var contextDate: some View {
@@ -230,7 +231,7 @@ struct CoachScreen: View {
     private var inputRow: some View {
         VStack(alignment: .trailing, spacing: 4) {
             HStack(alignment: .bottom, spacing: 8) {
-                CoachQuestionField(text: $draft, isFocused: $inputFocused, onSubmit: send, minLines: 1, textColor: CoachPaper.ink)
+                CoachQuestionField(text: $draft, isFocused: $inputFocused, onSubmit: send, minLines: 1, textColor: CoachPaper.ink, tintColor: CoachPaper.accent)
                     .overlay(alignment: .topLeading) {
                         if draft.isEmpty {
                             Text(messages.isEmpty ? "Ask something…" : "Ask a follow-up…")

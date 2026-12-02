@@ -151,9 +151,6 @@ struct CoachFactorBar: View {
 
     private var comparison: MetricComparison { factor.comparison }
     private var metric: VitalMetric { factor.metric }
-    private var fillColor: Color {
-        CoachPaper.rail
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -206,7 +203,7 @@ struct CoachFactorBar: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(CoachPaper.rule)
                 Capsule()
-                    .fill(fillColor)
+                    .fill(CoachPaper.accent)
                     .frame(width: max(width * fill * ((revealed || reduceMotion) ? 1 : 0), 0))
                 if let normal = comparison.normal {
                     Capsule()

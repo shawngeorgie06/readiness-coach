@@ -171,8 +171,7 @@ private struct CoachAnswer: View {
     private var answerText: some View {
         let rendered = CoachMarkdown.render(message.text)
         let text = String(rendered.characters)
-        let tokenizer = NLTokenizer(unit: .sentence)
-        let end = firstSentenceEnd(in: text, tokenizer: tokenizer)
+        let end = CoachReplyLead.end(in: text)
         if let end {
             let split = rendered.characters.index(rendered.startIndex, offsetBy: text.distance(from: text.startIndex, to: end))
             Text(AttributedString(rendered[..<split]))
@@ -196,16 +195,23 @@ private struct CoachAnswer: View {
         }
     }
 
-    private func firstSentenceEnd(in text: String, tokenizer: NLTokenizer) -> String.Index? {
-        guard !text.isEmpty else { return nil }
-        tokenizer.string = text
-        let sentence = tokenizer.tokenRange(at: text.startIndex)
-        let lead = text[sentence].trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !lead.isEmpty, lead.count <= 100, !lead.contains(where: \.isNewline),
-              !lead.hasPrefix("- "), !lead.hasPrefix("#") else { return nil }
-        return sentence.upperBound
-    }
+}
 
+enum CoachReplyLead {
+    static func end(in text: String) -> String.Index? {
+        guard let start = text.firstIndex(where: { !$0.isWhitespace }),
+              text.range(of: #"^(?:[-*+•]|[0-9]+[.)])(?:\s|$)|^#"#,
+                         options: .regularExpression, range: start..<text.endIndex) == nil else { return nil }
+
+        let tokenizer = NLTokenizer(unit: .sentence)
+        tokenizer.string = text
+        let sentence = tokenizer.tokenRange(at: start)
+        guard let last = text[sentence].lastIndex(where: { !$0.isWhitespace }), last >= start else { return nil }
+        let end = text.index(after: last)
+        let lead = text[start..<end]
+        guard lead.count <= 100, !lead.contains(where: \.isNewline) else { return nil }
+        return end
+    }
 }
 
 private struct TopAlignedLabelStyle: LabelStyle {
