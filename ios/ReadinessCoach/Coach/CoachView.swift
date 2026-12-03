@@ -33,7 +33,7 @@ struct CoachView: View {
                     autoAsk: autoAsk, onShowHistory: onShowHistory, onRefreshToday: onRefreshToday
                 )
             } else {
-                Palette.surface.ignoresSafeArea()
+                CoachPaper.background.ignoresSafeArea()
             }
         }
         .onAppear {
@@ -60,6 +60,7 @@ struct CoachScreen: View {
     @State private var draft = ""
     @State private var inputFocused = false
     @State private var didAutoAsk = false
+    @State private var showsReadinessDetails = false
 
     private static let bottomID = "coach-bottom"
     private static let countThreshold = 300
@@ -104,13 +105,15 @@ struct CoachScreen: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.section) {
-                    CoachFocusHeader(
-                        model: model, decision: today.decision, isReadiness: isReadiness,
-                        onShowHistory: onShowHistory, onClose: { dismiss() }
-                    )
-                    if !messages.isEmpty || !chipQuestions.isEmpty {
-                        Hairline()
+                    header
+                    if showsReadinessDetails {
+                        CoachFocusHeader(
+                            model: model, decision: today.decision, isReadiness: isReadiness,
+                            onShowHistory: onShowHistory
+                        )
                     }
+                    Rectangle().fill(CoachPaper.rule).frame(height: 1)
+                        .accessibilityHidden(true)
                     CoachThread(messages: messages) { Task { await conversation.retry() } }
                     if !chipQuestions.isEmpty {
                         CoachChips(questions: chipQuestions) { question in
@@ -134,9 +137,68 @@ struct CoachScreen: View {
                 if focused, !messages.isEmpty { scrollToLatest(proxy) }
             }
         }
-        .sheetSurface()
+        .foregroundStyle(CoachPaper.ink)
+        .tint(CoachPaper.accent)
+        .background(CoachPaper.background.ignoresSafeArea())
+        .presentationBackground(CoachPaper.background)
+        .preferredColorScheme(.light)
         .presentationDragIndicator(.visible)
         .task { await start() }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    closeButton
+                    Spacer(minLength: 12)
+                    contextDate
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    closeButton
+                    contextDate
+                }
+            }
+            Text("Ask the coach")
+                .font(.largeTitle.weight(.semibold))
+                .fontDesign(.serif)
+                .accessibilityAddTraits(.isHeader)
+            Button {
+                showsReadinessDetails.toggle()
+            } label: {
+                Label {
+                    Text(isReadiness ? "Today · \(today.decision.title)" : model.title)
+                } icon: {
+                    Image(systemName: showsReadinessDetails ? "chevron.up" : "chevron.down")
+                }
+                .font(.subheadline)
+                .foregroundStyle(CoachPaper.accent)
+                .frame(minHeight: Space.target)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(showsReadinessDetails ? "Expanded" : "Collapsed")
+            .accessibilityHint(showsReadinessDetails ? "Hides score and history" : "Shows score and history")
+        }
+    }
+
+    private var closeButton: some View {
+        Button {
+            dismiss()
+        } label: {
+            Label("Back", systemImage: "chevron.left")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(CoachPaper.accent)
+                .frame(minWidth: Space.target, minHeight: Space.target, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var contextDate: some View {
+        Text(ChartDate.parse(today.date)?.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) ?? today.date)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(CoachPaper.secondary)
     }
 
     // MARK: Composer
@@ -153,7 +215,7 @@ struct CoachScreen: View {
             }
             Text("AI-generated · explains today's call, can't change it")
                 .font(.caption)
-                .foregroundStyle(Palette.textTertiary)
+                .foregroundStyle(CoachPaper.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
@@ -162,33 +224,32 @@ struct CoachScreen: View {
         .padding(.top, 12)
         .padding(.bottom, 10)
         .background(alignment: .top) {
-            Palette.surface.overlay(alignment: .top) { Hairline() }.ignoresSafeArea(edges: .bottom)
+            CoachPaper.background.overlay(alignment: .top) { Rectangle().fill(CoachPaper.rule).frame(height: 1) }.ignoresSafeArea(edges: .bottom)
         }
     }
 
     private var inputRow: some View {
         VStack(alignment: .trailing, spacing: 4) {
             HStack(alignment: .bottom, spacing: 8) {
-                CoachQuestionField(text: $draft, isFocused: $inputFocused, onSubmit: send, minLines: 1)
+                CoachQuestionField(text: $draft, isFocused: $inputFocused, onSubmit: send, minLines: 1, textColor: CoachPaper.ink, tintColor: CoachPaper.accent)
                     .overlay(alignment: .topLeading) {
                         if draft.isEmpty {
                             Text(messages.isEmpty ? "Ask something…" : "Ask a follow-up…")
                                 .font(.body)
-                                .foregroundStyle(Palette.textTertiary)
+                                .foregroundStyle(CoachPaper.secondary)
                                 .allowsHitTesting(false)
                                 .accessibilityHidden(true)
                         }
                     }
-                    .padding(.leading, 16)
                     .padding(.vertical, 12)
                     .frame(maxWidth: .infinity, minHeight: Space.target)
                 sendButton
             }
-            .background(Palette.surfaceHi, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .overlay(alignment: .bottom) { Rectangle().fill(CoachPaper.rail).frame(height: 1) }
             if showsCount {
                 Text("\(draft.utf16.count) / \(CoachConversation.maxQuestionLength)")
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(draft.utf16.count >= CoachConversation.maxQuestionLength ? Palette.warn : Palette.textTertiary)
+                    .foregroundStyle(draft.utf16.count >= CoachConversation.maxQuestionLength ? CoachPaper.error : CoachPaper.secondary)
                     .padding(.trailing, 8)
                     .accessibilityLabel("\(draft.utf16.count) of \(CoachConversation.maxQuestionLength) characters")
             }
@@ -205,13 +266,14 @@ struct CoachScreen: View {
 
     private var sendButton: some View {
         Button(action: send) {
-            Image(systemName: "arrow.up")
-                .font(.body.weight(.bold))
-                .frame(width: Space.target - 8, height: Space.target - 8)
+            Text("Send")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(canSend ? CoachPaper.accent : CoachPaper.secondary)
+                .frame(minWidth: Space.target, minHeight: Space.target)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(CoachSendStyle())
+        .buttonStyle(.plain)
         .disabled(!canSend)
-        .accessibilityLabel("Send")
     }
 
     private func startOver() {
@@ -228,11 +290,11 @@ struct CoachScreen: View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Today's numbers changed since you opened this.")
                 .font(.footnote)
-                .foregroundStyle(Palette.textSecondary)
+                .foregroundStyle(CoachPaper.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Button("Close and refresh Today", action: onRefreshToday)
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(Palette.accent)
+                .foregroundStyle(CoachPaper.accent)
                 .frame(minHeight: Space.target, alignment: .leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -244,9 +306,9 @@ struct CoachScreen: View {
         } label: {
             Label("Start a new conversation", systemImage: "arrow.counterclockwise")
                 .font(.body.weight(.semibold))
-                .foregroundStyle(Palette.canvas)
+                .foregroundStyle(CoachPaper.background)
                 .frame(maxWidth: .infinity, minHeight: Space.target)
-                .background(Palette.accent, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .background(CoachPaper.accent, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -308,22 +370,6 @@ struct CoachScreen: View {
             end = text.index(after: index)
         }
         return String(text[..<end])
-    }
-}
-
-/// Solid and bright once there is something to send, quiet before that.
-private struct CoachSendStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(isEnabled ? Palette.canvas : Palette.textTertiary)
-            .background(isEnabled ? Palette.accent : Palette.track, in: Circle())
-            .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .animation(.easeOut(duration: 0.15), value: isEnabled)
-            // The circle stays 36pt; the tappable area is the full target.
-            .frame(width: Space.target, height: Space.target)
-            .contentShape(Rectangle())
     }
 }
 

@@ -1,4 +1,16 @@
+import NaturalLanguage
 import SwiftUI
+
+enum CoachPaper {
+    static let background = Color(hex: 0xF5F3EB)
+    static let ink = Color(hex: 0x222B24)
+    static let secondary = Color(hex: 0x465649)
+    static let accent = Color(hex: 0x254D35)
+    static let rail = Color(hex: 0x63836B)
+    static let bubble = Color(hex: 0xE4E8DA)
+    static let rule = Color(hex: 0xB8BDB0)
+    static let error = Color(hex: 0x91392B)
+}
 
 /// The chat: user bubbles on the right, coach answers on the left, a typing
 /// indicator while the coach is working and an inline retry when it fails.
@@ -42,13 +54,24 @@ private struct UserBubble: View {
     var body: some View {
         HStack(spacing: 0) {
             Spacer(minLength: typeSize.isAccessibilitySize ? 24 : 56)
-            Text(text)
-                .font(.body)
-                .foregroundStyle(Palette.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(Palette.surfaceHi, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            VStack(alignment: .trailing, spacing: 4) {
+                Text("YOU")
+                    .font(.caption2.monospaced().weight(.semibold))
+                    .foregroundStyle(CoachPaper.accent)
+                Text(text)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(CoachPaper.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background {
+                UnevenRoundedRectangle(
+                    topLeadingRadius: 15, bottomLeadingRadius: 15,
+                    bottomTrailingRadius: 3, topTrailingRadius: 15
+                )
+                .fill(CoachPaper.bubble)
+            }
                 .textSelection(.enabled)
         }
         .accessibilityElement(children: .combine)
@@ -77,10 +100,22 @@ private struct CoachAnswer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            CoachAvatar()
+        VStack(alignment: .leading, spacing: 6) {
+            Label {
+                Text("COACH")
+            } icon: {
+                Circle().fill(CoachPaper.rail).frame(width: 7, height: 7)
+            }
+            .font(.caption2.monospaced().weight(.bold))
+            .foregroundStyle(CoachPaper.accent)
+            .accessibilityHidden(true)
             content
-                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.leading, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(alignment: .leading) {
+            Rectangle().fill(CoachPaper.rail).frame(width: 2)
+                .accessibilityHidden(true)
         }
     }
 
@@ -96,20 +131,23 @@ private struct CoachAnswer: View {
             TypingIndicator()
                 .transition(.opacity)
         case .failed:
-            InlineNotice(
-                title: "Couldn't get an answer",
-                message: (message.failure ?? .other).message,
-                actionTitle: "Try again",
-                action: onRetry
-            )
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Couldn't get an answer")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(CoachPaper.error)
+                Text((message.failure ?? .other).message)
+                    .font(.subheadline)
+                    .foregroundStyle(CoachPaper.secondary)
+                Button("Try again", action: onRetry)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(CoachPaper.accent)
+                    .frame(minHeight: Space.target)
+            }
             .transition(.opacity)
         case .done:
             VStack(alignment: .leading, spacing: 10) {
                 if !message.text.isEmpty {
-                    Text(CoachMarkdown.render(message.text))
-                        .font(.body)
-                        .foregroundStyle(Palette.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    answerText
                         .textSelection(.enabled)
                 }
                 if let note = message.lockNote {
@@ -120,7 +158,7 @@ private struct CoachAnswer: View {
                         Image(systemName: "lock.fill")
                     }
                     .font(.footnote)
-                    .foregroundStyle(Palette.textTertiary)
+                    .foregroundStyle(CoachPaper.secondary)
                     .labelStyle(TopAlignedLabelStyle())
                 }
             }
@@ -128,6 +166,51 @@ private struct CoachAnswer: View {
             .accessibilityLabel("Coach: \(CoachMarkdown.plain(message.wireText))")
             .transition(swap)
         }
+    }
+    @ViewBuilder
+    private var answerText: some View {
+        let rendered = CoachMarkdown.render(message.text)
+        let text = String(rendered.characters)
+        let end = CoachReplyLead.end(in: text)
+        if let end {
+            let split = rendered.characters.index(rendered.startIndex, offsetBy: text.distance(from: text.startIndex, to: end))
+            Text(AttributedString(rendered[..<split]))
+                .font(.title3.weight(.semibold))
+                .fontDesign(.serif)
+                .foregroundStyle(CoachPaper.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            let rest = text[end...].drop(while: \.isWhitespace)
+            if !rest.isEmpty {
+                let start = rendered.characters.index(split, offsetBy: text.distance(from: end, to: rest.startIndex))
+                Text(AttributedString(rendered[start...]))
+                    .font(.subheadline)
+                    .foregroundStyle(CoachPaper.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } else {
+            Text(rendered)
+                .font(.body)
+                .foregroundStyle(CoachPaper.ink)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+}
+
+enum CoachReplyLead {
+    static func end(in text: String) -> String.Index? {
+        guard let start = text.firstIndex(where: { !$0.isWhitespace }),
+              text.range(of: #"^(?:[-*+•]|[0-9]+[.)])(?:\s|$)|^#"#,
+                         options: .regularExpression, range: start..<text.endIndex) == nil else { return nil }
+
+        let tokenizer = NLTokenizer(unit: .sentence)
+        tokenizer.string = text
+        let sentence = tokenizer.tokenRange(at: start)
+        guard let last = text[sentence].lastIndex(where: { !$0.isWhitespace }), last >= start else { return nil }
+        let end = text.index(after: last)
+        let lead = text[start..<end]
+        guard lead.count <= 100, !lead.contains(where: \.isNewline) else { return nil }
+        return end
     }
 }
 
@@ -150,7 +233,7 @@ struct TypingIndicator: View {
         HStack(spacing: 5) {
             ForEach(0..<3, id: \.self) { index in
                 Circle()
-                    .fill(Palette.textSecondary)
+                    .fill(CoachPaper.secondary)
                     .frame(width: 7, height: 7)
                     .offset(y: reduceMotion ? 0 : (active ? -4 : 2))
                     .opacity(reduceMotion ? (active ? 1 : 0.35) : 1)
@@ -182,13 +265,13 @@ struct CoachChips: View {
                 Button { onAsk(question) } label: {
                     Text(question)
                         .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Palette.textPrimary)
+                        .foregroundStyle(CoachPaper.ink)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 10)
                         .frame(minHeight: Space.target, alignment: .leading)
-                        .overlay(Capsule().strokeBorder(Palette.stroke, lineWidth: 1))
+                        .overlay(Capsule().strokeBorder(CoachPaper.rail, lineWidth: 1))
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)

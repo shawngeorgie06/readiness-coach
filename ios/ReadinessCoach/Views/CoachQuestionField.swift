@@ -8,6 +8,8 @@ struct CoachQuestionField: UIViewRepresentable {
     @Binding var isFocused: Bool
     let onSubmit: () -> Void
     var minLines: Int = 2
+    var textColor = Palette.textPrimary
+    var tintColor = Palette.accent
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -15,7 +17,8 @@ struct CoachQuestionField: UIViewRepresentable {
         let view = UITextView()
         view.delegate = context.coordinator
         view.backgroundColor = .clear
-        view.textColor = UIColor(Palette.textPrimary)
+        view.textColor = UIColor(textColor)
+        view.tintColor = UIColor(tintColor)
         view.font = .preferredFont(forTextStyle: .body)
         view.adjustsFontForContentSizeCategory = true
         view.textContainerInset = .zero
@@ -29,6 +32,8 @@ struct CoachQuestionField: UIViewRepresentable {
 
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.parent = self
+        view.textColor = UIColor(textColor)
+        view.tintColor = UIColor(tintColor)
         if view.text != text { view.text = text }
         let font = UIFont.preferredFont(forTextStyle: .body)
         if view.font != font { view.font = font }
