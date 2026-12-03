@@ -377,7 +377,7 @@ struct SleepFortnightGeometry {
     init(fortnight: SleepFortnight, size: CGSize) {
         let nights = fortnight.nights
         let slot = max(size.width - Self.labelLane, 0) / CGFloat(max(nights.count, 1))
-        let usual = [fortnight.usualOnset, fortnight.usualWake].compactMap { $0 }
+        let usual = fortnight.usualSpan.map { [$0.onset, $0.wake] } ?? []
         let spans = nights.compactMap { night in night.onset.flatMap { onset in night.barEnd.map { (onset, $0) } } }
         let times = spans.flatMap { [$0.0, $0.1] } + usual
         let low = ((times.min() ?? 600) - 15).flooredToHour
