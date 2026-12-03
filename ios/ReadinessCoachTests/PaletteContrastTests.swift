@@ -59,14 +59,6 @@ final class PaletteContrastTests: XCTestCase {
         }
     }
 
-    func testDarkSleepStageMarksHaveContrast() {
-        for stage in SleepStage.allCases {
-            for surface in [Palette.surface, Palette.surfaceHi] {
-                XCTAssertGreaterThanOrEqual(contrast(stage.color, surface, style: .dark), 3)
-            }
-        }
-    }
-
     func testSleepPillTextHasAAContrastAgainstItsTintedFill() {
         // .sleep fill is 14% of the mark hue over Palette.surface.
         let fill = Color(hex: 0xE0DEEF)

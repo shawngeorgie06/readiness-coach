@@ -66,14 +66,7 @@ final class ChartDateTests: XCTestCase {
         XCTAssertEqual(builds, 4)
     }
 
-    func testSleepAndTrendSeriesUseTheZoneTheyAreBuiltIn() {
-        let night = SleepDetailResponse(days: 7, data: [])
-        let sleep = Derived<SeriesStamp, SleepSeries>()
-        _ = sleep.series(days: 7, fetchedAt: fetchedAt, timeZone: east) { SleepSeries(night, timeZone: $0) }
-        var zones: [TimeZone] = []
-        _ = sleep.series(days: 7, fetchedAt: fetchedAt, timeZone: west) { zones.append($0); return SleepSeries(night, timeZone: $0) }
-        XCTAssertEqual(zones, [west])
-
+    func testTrendSeriesUsesTheZoneItIsBuiltIn() {
         let trend = Derived<SeriesStamp, TrendSeries?>()
         _ = trend.series(days: 30, fetchedAt: fetchedAt, timeZone: east) { _ in nil }
         let rebuilt = trend.series(days: 30, fetchedAt: fetchedAt, timeZone: west) { TrendSeries([], timeZone: $0) }

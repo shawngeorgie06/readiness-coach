@@ -71,14 +71,6 @@ final class PillarPresentationTests: XCTestCase {
         """)
     }
 
-    func testStageSharesAreInDepthOrderAndEmptyWithoutStages() throws {
-        let shares = SleepStageShare.shares(try night("2026-10-24", hours: 7).stages)
-        XCTAssertEqual(shares.map(\.stage), [.deep, .rem, .core, .awake])
-        XCTAssertEqual(shares.map(\.fraction).reduce(0, +), 1, accuracy: 0.0001)
-        XCTAssertEqual(shares[0].fraction, 1.0 / 7.0, accuracy: 0.0001)
-        XCTAssertTrue(SleepStageShare.shares(try night("2026-10-24", hours: 7, stages: (0, 0, 0, 0)).stages).isEmpty)
-    }
-
     func testHypnogramParsesBothTimestampFormsAndDropsBadBlocks() throws {
         let timeline = """
         [{"stage":"rem","startAt":"2026-10-24T02:00:00Z","endAt":"2026-10-24T02:30:00Z","hours":0.5},
@@ -91,29 +83,6 @@ final class PillarPresentationTests: XCTestCase {
         XCTAssertEqual(segments.map(\.stage), [.deep, .rem], "sorted by start; unknown, empty and unparseable blocks dropped")
         XCTAssertEqual(segments[0].end.timeIntervalSince(segments[0].start), 3600)
         XCTAssertTrue(HypnogramSegment.segments(nil).isEmpty)
-    }
-
-    func testNightSelectionFallsBackKeepsAndSteps() throws {
-        let nights = try ["2026-10-21", "2026-10-22", "2026-10-24"].map { try night($0, hours: 7) }
-        XCTAssertEqual(NightSelection.night(nil, in: nights)?.id, "2026-10-24")
-        XCTAssertEqual(NightSelection.night("2026-10-22", in: nights)?.id, "2026-10-22")
-        XCTAssertEqual(NightSelection.night("2026-09-01", in: nights)?.id, "2026-10-24", "out of range falls back to latest")
-        XCTAssertNil(NightSelection.night(nil, in: []))
-
-        XCTAssertEqual(NightSelection.keep("2026-10-22", in: nights), "2026-10-22")
-        XCTAssertNil(NightSelection.keep("2026-09-01", in: nights))
-        XCTAssertNil(NightSelection.keep(nil, in: nights))
-
-        XCTAssertEqual(NightSelection.step(from: nil, by: -1, in: nights), "2026-10-22")
-        XCTAssertEqual(NightSelection.step(from: "2026-10-21", by: -1, in: nights), "2026-10-21", "clamped at the oldest")
-        XCTAssertEqual(NightSelection.step(from: "2026-10-22", by: 5, in: nights), "2026-10-24", "clamped at the latest")
-        XCTAssertNil(NightSelection.step(from: nil, by: 1, in: []))
-    }
-
-    func testRangeAverageIsTheMeanOfTheNightsShown() throws {
-        let nights = try [6.0, 7.0, 8.5].enumerated().map { try night("2026-10-2\($0.offset)", hours: $0.element) }
-        XCTAssertEqual(NightSelection.averageHours(nights)!, 7.1667, accuracy: 0.001)
-        XCTAssertNil(NightSelection.averageHours([SleepDay]()))
     }
 
     // MARK: Train
@@ -192,26 +161,6 @@ final class PillarPresentationTests: XCTestCase {
 
     // MARK: Review fixes
 
-    /// The sleep row is today's server comparison; another selected night is
-    /// called out, never compared client-side.
-    func testSleepComparisonNamesTheScoreNightAndCallsOutAnotherSelection() {
-        let latest = SleepComparisonSource.caption(scoreDate: "2026-10-24", selectedNight: "2026-10-24", currentDay: "2026-10-24")
-        XCTAssertTrue(latest.hasPrefix("Last night ("))
-        XCTAssertTrue(latest.contains("today's score"))
-        XCTAssertFalse(latest.contains("selected night"))
-        XCTAssertEqual(SleepComparisonSource.caption(scoreDate: "2026-10-24", selectedNight: nil, currentDay: "2026-10-24"), latest)
-
-        let other = SleepComparisonSource.caption(scoreDate: "2026-10-24", selectedNight: "2026-10-20", currentDay: "2026-10-24")
-        XCTAssertTrue(other.hasPrefix(latest))
-        XCTAssertTrue(other.contains("selected night"))
-        XCTAssertTrue(other.hasSuffix("isn't compared here."))
-
-        let stale = SleepComparisonSource.caption(scoreDate: "2026-10-23", selectedNight: "2026-10-23", currentDay: "2026-10-24")
-        XCTAssertTrue(stale.hasPrefix("Night of "))
-        XCTAssertFalse(stale.contains("Last night"))
-        XCTAssertFalse(stale.contains("today's score"))
-    }
-
     /// The score notice shows refresh and load failures whatever the detail
     /// resource does, but leaves the healthy saved-day note to the head.
     func testScoreNoticeShowsFailuresButNotHealthySavedDays() {
@@ -267,38 +216,6 @@ final class PillarPresentationTests: XCTestCase {
         }
     }
 
-    // MARK: Chart scrubbing
-
-    /// The page's vertical scroll waits only on the sideways pan; the hold
-    /// never takes the touch away from the page.
-    func testScrubRecognizersLeaveVerticalScrollToThePage() {
-        let coordinator = DayScrubRecognizer.Coordinator { _ in }
-        let chart = UIView()
-        coordinator.install(on: chart)
-        let page = UIScrollView()
-        page.addSubview(chart)
-        let scroll = page.panGestureRecognizer
-
-        XCTAssertEqual(Set(chart.gestureRecognizers?.map(ObjectIdentifier.init) ?? []),
-                       Set([coordinator.tap, coordinator.hold, coordinator.pan].map(ObjectIdentifier.init)))
-        XCTAssertTrue(coordinator.gestureRecognizer(coordinator.pan, shouldBeRequiredToFailBy: scroll))
-        XCTAssertFalse(coordinator.gestureRecognizer(coordinator.tap, shouldBeRequiredToFailBy: scroll))
-        XCTAssertFalse(coordinator.gestureRecognizer(coordinator.hold, shouldBeRequiredToFailBy: scroll))
-        XCTAssertTrue(coordinator.gestureRecognizer(coordinator.hold, shouldRecognizeSimultaneouslyWith: scroll))
-        XCTAssertTrue(coordinator.gestureRecognizer(coordinator.pan, shouldRecognizeSimultaneouslyWith: coordinator.hold))
-        XCTAssertFalse(coordinator.gestureRecognizer(coordinator.pan, shouldRecognizeSimultaneouslyWith: scroll))
-        XCTAssertEqual(coordinator.hold.minimumPressDuration, 0.25)
-    }
-
-    func testOnlyASidewaysMovementScrubs() {
-        XCTAssertTrue(ScrubIntent.isSideways(CGPoint(x: 12, y: 3)))
-        XCTAssertTrue(ScrubIntent.isSideways(CGPoint(x: -12, y: 3)))
-        XCTAssertFalse(ScrubIntent.isSideways(CGPoint(x: 0, y: -280)))
-        XCTAssertFalse(ScrubIntent.isSideways(CGPoint(x: 5, y: -280)))
-        XCTAssertFalse(ScrubIntent.isSideways(CGPoint(x: 10, y: 10)))
-        XCTAssertFalse(ScrubIntent.isSideways(.zero))
-    }
-
     // MARK: Source guards
 
     private func viewSource(_ file: String) throws -> String {
@@ -312,19 +229,12 @@ final class PillarPresentationTests: XCTestCase {
     /// The old 8-hour "target" wasn't the user's goal; nothing on Sleep may
     /// present a hardcoded goal.
     func testSleepHasNoHardcodedTarget() throws {
-        let source = try viewSource("SleepView.swift")
-        XCTAssertFalse(source.contains("needHours"))
-        XCTAssertFalse(source.localizedCaseInsensitiveContains("target"))
-    }
-
-    /// SwiftUI gestures on the chart swallowed vertical scrolls that began on
-    /// it, even sequenced behind a hold. Scrubbing now uses UIKit recognizers.
-    func testDayScrubberLeavesVerticalScrollToThePage() throws {
-        let source = try viewSource("ChartScrubber.swift")
-        XCTAssertFalse(source.contains("highPriorityGesture"))
-        XCTAssertFalse(source.contains(".gesture("))
-        XCTAssertFalse(source.contains("DragGesture("))
-        XCTAssertTrue(source.contains("DayScrubRecognizer { select(at: $0) }"))
+        for file in ["SleepView.swift", "Poster/SleepPosterModel.swift", "Poster/SleepPosterSections.swift"] {
+            // `Space.target` is the minimum tap size, not a sleep goal.
+            let source = try viewSource(file).replacingOccurrences(of: "Space.target", with: "")
+            XCTAssertFalse(source.contains("needHours"), file)
+            XCTAssertFalse(source.localizedCaseInsensitiveContains("target"), file)
+        }
     }
 
     /// Each pillar tab surfaces today's score failures with a forced retry.

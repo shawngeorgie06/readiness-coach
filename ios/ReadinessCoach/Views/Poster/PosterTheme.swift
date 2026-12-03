@@ -115,31 +115,47 @@ struct PosterPageTitle: View {
     }
 }
 
-/// A three-line uppercase headline with one word on a tilted tomato box.
+/// An uppercase headline, one line per string, with one line on a tilted
+/// tomato box: the middle one unless told otherwise.
 struct PosterHeadline: View {
-    let lead: String
-    let highlight: String
-    let tail: String
+    let lines: [String]
+    let highlight: Int
+    let spoken: String
     var size: CGFloat = 52
+
+    init(lead: String, highlight: String, tail: String, size: CGFloat = 52) {
+        self.init(lines: [lead, highlight, tail], highlight: 1, spoken: "\(lead) \(highlight) \(tail)", size: size)
+    }
+
+    init(lines: [String], highlight: Int, spoken: String, size: CGFloat = 52) {
+        self.lines = lines
+        self.highlight = highlight
+        self.spoken = spoken
+        self.size = size
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            line(lead)
-            Text(highlight.uppercased())
-                .font(PosterFont.display(size, relativeTo: .largeTitle))
-                .foregroundStyle(Poster.onTomato)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 1)
-                .background(Poster.tomato)
-                .overlay(Rectangle().strokeBorder(Poster.ink, lineWidth: Poster.border))
-                .rotationEffect(.degrees(-3))
-                .padding(.vertical, 4)
-            line(tail)
+            ForEach(Array(lines.enumerated()), id: \.offset) { index, text in
+                if index == highlight {
+                    Text(text.uppercased())
+                        .font(PosterFont.display(size, relativeTo: .largeTitle))
+                        .foregroundStyle(Poster.onTomato)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 1)
+                        .background(Poster.tomato)
+                        .overlay(Rectangle().strokeBorder(Poster.ink, lineWidth: Poster.border))
+                        .rotationEffect(.degrees(-3))
+                        .padding(.vertical, 4)
+                } else {
+                    line(text)
+                }
+            }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(lead) \(highlight) \(tail)")
+        .accessibilityLabel(spoken)
         .accessibilityAddTraits(.isHeader)
     }
 

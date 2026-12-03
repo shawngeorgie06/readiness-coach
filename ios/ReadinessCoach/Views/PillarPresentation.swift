@@ -24,17 +24,6 @@ enum SleepStage: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Lighter means lighter sleep; Awake is the only warm colour. Marks only:
-    /// stage names use the regular text colors beside the marks.
-    var color: Color {
-        switch self {
-        case .awake: return Color(hex: 0xF5A35C)
-        case .rem: return Color(hex: 0x7DD3FC)
-        case .core: return Color(hex: 0x3F7FE8)
-        case .deep: return Color.adaptive(light: 0x6A4BD8, dark: 0x9D83FF)
-        }
-    }
-
     func hours(in stages: SleepStages) -> Double {
         switch self {
         case .awake: return stages.awake
@@ -42,26 +31,6 @@ enum SleepStage: String, CaseIterable, Identifiable {
         case .core: return stages.core
         case .deep: return stages.deep
         }
-    }
-
-    /// Breakdown order: deepest first.
-    static let breakdownOrder: [SleepStage] = [.deep, .rem, .core, .awake]
-}
-
-/// One stage's share of a night.
-struct SleepStageShare: Identifiable, Equatable {
-    let stage: SleepStage
-    let hours: Double
-    let fraction: Double
-    var id: SleepStage { stage }
-
-    /// All four stages in breakdown order, or none when the night has no
-    /// stage data (so a zero night never draws an empty bar).
-    static func shares(_ stages: SleepStages) -> [SleepStageShare] {
-        let hours = SleepStage.breakdownOrder.map { max(0, $0.hours(in: stages)) }
-        let total = hours.reduce(0, +)
-        guard total > 0 else { return [] }
-        return zip(SleepStage.breakdownOrder, hours).map { SleepStageShare(stage: $0, hours: $1, fraction: $1 / total) }
     }
 }
 
@@ -84,56 +53,6 @@ struct HypnogramSegment: Identifiable, Equatable {
             return HypnogramSegment(stage: stage, start: start, end: end)
         }
         .sorted { $0.start < $1.start }
-    }
-}
-
-/// Which night the Sleep tab shows.
-enum NightSelection {
-    /// The chosen night when it is in range, otherwise the latest night.
-    static func night(_ id: String?, in nights: [SleepDay]) -> SleepDay? {
-        if let id, let hit = nights.first(where: { $0.id == id }) { return hit }
-        return nights.last
-    }
-
-    /// Keeps a choice across range changes while that night is still shown;
-    /// nil (meaning "latest") once it isn't.
-    static func keep(_ id: String?, in nights: [SleepDay]) -> String? {
-        guard let id, nights.contains(where: { $0.id == id }) else { return nil }
-        return id
-    }
-
-    /// The night `offset` steps from the shown one, clamped to the range.
-    static func step(from id: String?, by offset: Int, in nights: [SleepDay]) -> String? {
-        guard let current = night(id, in: nights),
-              let index = nights.firstIndex(where: { $0.id == current.id })
-        else { return nil }
-        return nights[min(max(index + offset, 0), nights.count - 1)].id
-    }
-
-    /// Mean duration of the nights shown, labelled as a range average.
-    static func averageHours<S: Collection>(_ nights: S) -> Double? where S.Element == SleepDay {
-        guard !nights.isEmpty else { return nil }
-        return nights.reduce(0) { $0 + $1.durationHours } / Double(nights.count)
-    }
-}
-
-/// Names the night behind Sleep's "Compared with normal" row. That row is
-/// the server's comparison for today's score; other nights have none, so a
-/// different selection is called out rather than compared client-side.
-enum SleepComparisonSource {
-    static func caption(scoreDate: String, selectedNight: String?, currentDay: String) -> String {
-        let day = short(scoreDate)
-        var text = scoreDate == currentDay
-            ? "Last night (\(day)), from today's score."
-            : "Night of \(day), from your \(day) score."
-        if let selectedNight, selectedNight != scoreDate {
-            text += " The selected night (\(short(selectedNight))) isn't compared here."
-        }
-        return text
-    }
-
-    private static func short(_ day: String) -> String {
-        ChartDate.parse(day)?.formatted(.dateTime.month(.abbreviated).day()) ?? day
     }
 }
 
