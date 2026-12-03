@@ -3,44 +3,6 @@ import SwiftUI
 // Pure presentation models for the pillar tabs. No views, so they are unit
 // tested; every value comes from the server response, nothing is invented.
 
-// MARK: - Recovery
-
-/// The days of a Recovery metric that fall inside the trailing window.
-enum RecoveryWindow {
-    /// Points from `days` calendar days ending on `end` (inclusive), oldest first.
-    static func points(_ metric: BodySeries.Metric, days: Int, endingOn end: Date, calendar: Calendar = .current) -> [BodySeries.Point] {
-        let last = calendar.startOfDay(for: end)
-        guard days > 0, let first = calendar.date(byAdding: .day, value: -(days - 1), to: last) else { return [] }
-        return metric.points.filter { $0.date >= first && $0.date <= last }
-    }
-
-    /// A y-domain that fits the values and the normal line with some air.
-    static func domain(_ values: [Double], normal: Double?) -> ClosedRange<Double>? {
-        let all = values + (normal.map { [$0] } ?? [])
-        guard let low = all.min(), let high = all.max() else { return nil }
-        let pad = max((high - low) * 0.15, 2)
-        return max(0, low - pad)...(high + pad)
-    }
-}
-
-/// One line of the "Last 7 days" list. A day without a reading stays in the
-/// list with no value, so gaps are visible rather than skipped.
-struct RecoveryDayRow: Identifiable, Equatable {
-    let date: Date
-    let hrv: Double?
-    let restingHr: Double?
-    var id: Date { date }
-
-    /// Newest first, seven calendar days ending on `end`.
-    static func lastWeek(_ series: BodySeries, endingOn end: Date, calendar: Calendar = .current) -> [RecoveryDayRow] {
-        let today = calendar.startOfDay(for: end)
-        return (0..<7).compactMap { offset in
-            guard let day = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
-            return RecoveryDayRow(date: day, hrv: series.hrv.row(on: day)?.avg, restingHr: series.rhr.row(on: day)?.avg)
-        }
-    }
-}
-
 // MARK: - Sleep
 
 enum SleepStage: String, CaseIterable, Identifiable {

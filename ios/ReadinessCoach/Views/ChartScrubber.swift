@@ -59,29 +59,6 @@ struct ScrubDetailBanner: View {
     }
 }
 
-/// Parent-owned selection keeps its source zone even while the chart is absent.
-struct ChartDaySelection {
-    private var storedDate: Date?
-    private var sourceTimeZone: TimeZone
-
-    init(date: Date? = nil, timeZone: TimeZone = .current) {
-        storedDate = date
-        sourceTimeZone = timeZone
-    }
-
-    var date: Date? {
-        get { resolved() }
-        set {
-            storedDate = newValue
-            sourceTimeZone = .current
-        }
-    }
-
-    func resolved(timeZone: TimeZone = .current) -> Date? {
-        ChartDate.rebase(storedDate, from: sourceTimeZone, to: timeZone)
-    }
-}
-
 struct ChartDayScrubOverlay: View {
     let proxy: ChartProxy
     let dates: [Date]

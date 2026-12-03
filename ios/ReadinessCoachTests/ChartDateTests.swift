@@ -37,33 +37,6 @@ final class ChartDateTests: XCTestCase {
         XCTAssertNil(ChartDate.rebase(nil, from: east, to: west))
     }
 
-    func testParentSelectionSurvivesChartRemovalAndRecreationAfterTravel() {
-        let east = TimeZone(secondsFromGMT: 12 * 3600)!
-        let west = TimeZone(secondsFromGMT: -10 * 3600)!
-        let selected = ChartDate.day("2026-10-03", timeZone: east)
-        let parentSelection = ChartDaySelection(date: selected, timeZone: east)
-
-        // An empty response removes the overlay, but the parent keeps its selection.
-        let emptyDates: [Date] = []
-        XCTAssertNil(nearestDate(parentSelection.resolved(timeZone: east), in: emptyDates))
-
-        // No overlay observes travel. Recreated chart data must still match the readout.
-        let restoredDates = ["2026-10-02", "2026-10-03"].map { ChartDate.day($0, timeZone: west) }
-        let restoredSelection = parentSelection.resolved(timeZone: west)
-        XCTAssertEqual(restoredSelection, restoredDates.last)
-        XCTAssertTrue(restoredDates.contains { $0 == restoredSelection })
-        XCTAssertEqual(parentSelection.resolved(timeZone: east), selected)
-    }
-
-    func testParentSelectionSupportsBindingUpdatesAndClearing() {
-        var selection = ChartDaySelection()
-        XCTAssertNil(selection.date)
-        selection.date = ChartDate.day("2026-10-03")
-        XCTAssertEqual(selection.date, ChartDate.day("2026-10-03"))
-        selection.date = nil
-        XCTAssertNil(selection.resolved(timeZone: TimeZone(secondsFromGMT: -10 * 3600)!))
-    }
-
     func testFreshnessUsesTheSameGregorianDayAsAPIRequests() {
         let now = Date(timeIntervalSince1970: 1_791_000_000)
         XCTAssertEqual(SyncFreshness.localCalendarDay(now: now), APIClient.deviceLocalDate(now: now))
@@ -81,26 +54,6 @@ final class ChartDateTests: XCTestCase {
     private let east = TimeZone(secondsFromGMT: 12 * 3600)!
     private let west = TimeZone(secondsFromGMT: -10 * 3600)!
     private let fetchedAt = Date(timeIntervalSince1970: 1_800_000_000)
-
-    private func bodyRow(_ date: String, _ avg: Double) -> BodyDaily {
-        BodyDaily(type: "hrv_sdnn", date: date, min: avg, avg: avg, max: avg, latest: avg, count: 1)
-    }
-
-    func testBodySeriesRebuildsAfterTravelAndMatchesTheRebasedSelection() {
-        let derived = Derived<SeriesStamp, BodySeries>()
-        let daily = [bodyRow("2026-10-02", 40), bodyRow("2026-10-03", 55)]
-        let before = derived.series(fetchedAt: fetchedAt, timeZone: east) { BodySeries(daily, timeZone: $0) }
-        let selection = ChartDaySelection(date: before.hrv.dates.last, timeZone: east)
-        XCTAssertEqual(before.hrv.row(on: selection.resolved(timeZone: east))?.avg, 55)
-
-        let after = derived.series(fetchedAt: fetchedAt, timeZone: west) { BodySeries(daily, timeZone: $0) }
-        let rebased = selection.resolved(timeZone: west)
-        XCTAssertEqual(after.hrv.dates, daily.map { ChartDate.day($0.date, timeZone: west) })
-        XCTAssertEqual(after.hrv.row(on: rebased)?.date, "2026-10-03")
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = west
-        XCTAssertEqual(calendar.component(.day, from: rebased!), 3)
-    }
 
     func testSeriesIsReusedWhileZoneAndFetchAreUnchanged() {
         let derived = Derived<SeriesStamp, Int>()
