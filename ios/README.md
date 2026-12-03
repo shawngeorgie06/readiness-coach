@@ -1,16 +1,15 @@
 # Readiness Coach — iOS app
 
-SwiftUI iOS 17 app that reads HealthKit data, syncs it to the Readiness Coach
-API, and shows the locked readiness decision plus the strict advisor note. This
-covers implementation-plan Tasks 10–12.
+The SwiftUI app supports iOS 17 and later. It reads HealthKit data,
+syncs it to the API, and shows the daily readiness decision and coaching.
 
 ## Requirements
 
 - **macOS with Xcode 16 or newer** (the project uses file-system-synchronized
   groups, `objectVersion = 77`). If you have an older Xcode, regenerate the
   project with XcodeGen — see below.
-- A physical iPhone signed into an Apple ID with HealthKit data (HealthKit is
-  not available on the Simulator).
+- A physical iPhone with Apple Watch data in Health for end-to-end sync testing.
+  Use the [fixture API](Fixtures/README.md) for simulator UI testing.
 - The backend running and reachable from the device, with a private
   `API_TOKEN`.
 
@@ -26,10 +25,10 @@ open ios/ReadinessCoach.xcodeproj
    paste your API token to pre-fill onboarding (`Secrets.swift` is gitignored).
 3. Open `Secrets.swift` only on your machine — never commit a real token.
    HealthKit is already declared in `ReadinessCoach.entitlements`.
-2. Choose your connected iPhone as the run destination and Run (⌘R).
-3. On first launch (Onboarding):
-   - Enter **API URL** (e.g. `http://<your-mac-lan-ip>:4000`), **API token**
-     (matches backend `API_TOKEN`), and a **User ID** (a UUID is prefilled).
+4. Choose your connected iPhone as the run destination and Run (⌘R).
+5. On first launch, open **Advanced** under **Connect**.
+   - Enter the **API URL** (for example, `http://<your-mac-lan-ip>:4000`), the
+     backend’s **API token**, and the **User ID** bound to that token.
    - Tap **Allow Health access** and grant read permissions.
    - Tap **Start & sync** to run the first sync and load Today.
 
@@ -38,9 +37,7 @@ open ios/ReadinessCoach.xcodeproj
 > IP works in development; for anything outside your LAN, front the API with
 > HTTPS.
 >
-> For daily use **without** leaving your Mac running the API, follow
-> [`docs/personal-free-deploy.md`](../docs/personal-free-deploy.md) (free Neon +
-> Render). Put that `https://…` URL into Onboarding instead of a LAN IP.
+> For the hosted API URL, see the [Vercel deployment guide](../docs/vercel-deploy.md).
 
 ## Regenerate the project (optional / older Xcode)
 
@@ -64,17 +61,18 @@ ReadinessCoach/
   Views/                       Onboarding, Today, Sleep, Train, Body, Ask, Settings
 ```
 
-## Navigation (redesign foundation)
+## Navigation and appearance
 
-Four native tabs: **Today**, **Recovery** (existing Body screen), **Sleep**, and
-**Train** (existing Activity screen). Today’s score opens **History**; its avatar
-opens **Settings**. The pillar rows select their corresponding tabs, while
-**Details** opens every scoring driver. Ask Coach remains a sheet with an
-explicit Done action and the server’s locked decision.
+- **Today** shows the readiness decision, a four-week chart, scoring drivers,
+  and the plan. Tap the chart’s **History** link for past scores. Tap the
+  profile button for **Settings**.
+- Tap a driver or the readiness sticker to open Coach with that context.
+  **Score breakdown** shows the inputs behind the score.
+- **Recovery**, **Sleep**, and **Train** have dedicated tabs for metrics and
+  trends.
 
-The first redesign phase is dark-only. The detailed pillar screens and
-onboarding layout are not yet redesigned. See the
-[design proposal](../docs/superpowers/specs/2026-10-02-redesign-v2-design.md).
+The Poster theme follows the iPhone’s **Settings → Display & Brightness →
+Appearance**. See the [Poster design references](../docs/design/poster/README.md).
 
 ## Unit tests
 
@@ -86,53 +84,21 @@ target. Select an installed iPhone simulator in Xcode and use Product → Test
 xcodebuild -project ios/ReadinessCoach.xcodeproj \
   -scheme ReadinessCoach -configuration Debug -sdk iphonesimulator \
   -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.5' \
-  CODE_SIGNING_ALLOWED=NO test
+  CODE_SIGN_IDENTITY=- test
 ```
 
-Replace the destination with an installed simulator. The 31 tests cover status
-resolution, missing-signal remediation, duration formatting, pillar weights and
-routing, dark contrast, Gregorian server-day parsing across time zones/calendars,
-dated Ask context, History range isolation, and unit-test launch isolation.
-The test host bypasses live app startup, so tests do not instantiate persisted
-account state or start Health sync, network requests, or notification scheduling.
-No backend is needed. GitHub CI currently checks backend/web only; iOS tests run
-locally.
+Replace the destination with an installed iPhone simulator. Keep ad-hoc signing
+enabled because the sync tests use the Keychain. The test host skips live
+HealthKit, network, and notification startup. The suite needs no backend.
+GitHub CI runs the backend and web checks. Run iOS tests locally.
 
-For UI checks, kill the app before relaunching a changed build. Use a local test
-API with synthetic data and an explicit test user/token—never seed production
-Health data to create screenshots. Exercise Today, History/range changes,
-Settings, all pillar-row destinations, Ask success/error, collapsed and expanded
-status, and the largest Dynamic Type size. An unsigned simulator can verify the
-Health authorization error alert, but real Health permissions, Watch uploads,
-background delivery and notification behavior require a signed physical device.
+## Verify a changed build
 
-## API contract used
-
-| Call | Endpoint |
-|------|----------|
-| Today | `GET /v1/today?userId=&date=` |
-| Sync | `POST /v1/sync` |
-| Sleep | `GET /v1/sleep?userId=&days=` |
-| Train | `GET /v1/train?userId=&days=` |
-| Body | `GET /v1/body?userId=&days=` |
-| Ask Coach | `POST /v1/coach/ask` |
-| Delete account data | `DELETE /v1/user?userId=` |
-
-All `/v1` calls send `Authorization: Bearer <token>`.
-
-## Design invariants honored
-
-- The score owns the decision. The app never computes or upgrades it; it renders
-  `today.decision` and shows a locked **DecisionChip** in Ask Coach so the user
-  always sees the constraint the coach must respect.
-- Read-only HealthKit: authorization requests an empty share set.
-- Missing signals surface a low-confidence banner; calibrating state is shown.
-- No Watch app, no local LLM (kept out of scope per the plan).
-
-## Device acceptance checklist (Task 11–12)
-
-1. Grant HealthKit → first sync uploads real samples (verify counts in the sync
-   summary or `prisma studio`).
-2. Today shows the same decision + pillars as the web dashboard.
-3. Ask Coach never contradicts a `recover` lock.
-4. Missing data stays low-confidence and conservative.
+1. Stop the running app before installing and launching a changed build.
+2. Use the [fixture API](Fixtures/README.md) for simulator checks. Open all four
+   tabs, History, Settings, and Coach. Switch Light and Dark appearance and
+   check large Dynamic Type.
+3. On a signed iPhone with Health data, grant read permissions and run Sync.
+   Check the sync summary and confirm that Today refreshes.
+4. Open Coach and verify that its reply respects the locked decision. With
+   missing data, check that Today surfaces reduced confidence.
