@@ -3,6 +3,7 @@ import { prisma } from "../db.js";
 import type { Driver, PillarScore } from "../scoring/types.js";
 import type { MetricBaseline, TodayBaselines } from "./todayBaselines.js";
 import { createOpenAiCompatibleClient, type LlmClient } from "./llmClient.js";
+import { configuredLockGuard, regexViolatesLock, type LockGuard } from "./lockGuard.js";
 
 /** The advisor works in strings; prefer the exact `detail` (has the real numbers). */
 function driverText(driver: Driver): string {
@@ -214,21 +215,26 @@ export class CoachUnavailableError extends Error {
   }
 }
 
-function answerViolatesLock(locked: Decision, answer: string): boolean {
-  const text = answer.toLowerCase();
-  if (locked === "recover") return /\b(pr|personal record|hard|push|max(?:imal)?|all.out|hiit|sprint)\b/.test(text);
-  if (locked === "maintain") return /\b(pr|personal record|max(?:imal)?|all.out|hard session)\b/.test(text);
-  return false;
-}
-
-/** Add an explicit correction if a cloud answer tries to exceed the deterministic training constraint. */
-export function enforceAnswerDecisionLock(locked: Decision, answer: string): string {
-  if (!answerViolatesLock(locked, answer)) return answer;
+function withLockDirective(locked: Decision, answer: string): string {
   const directive = locked === "recover"
     ? "Locked decision: RECOVER. Do not train hard today; walk, mobility, or full rest only."
     : "Locked decision: MAINTAIN. No PRs or maximal work; cap intensity at RPE 7.";
   if (answer.trimEnd().endsWith(directive)) return answer;
   return `${answer.trim()}\n\n${directive}`;
+}
+
+/** Add an explicit correction if a cloud answer tries to exceed the deterministic training constraint. */
+export async function enforceAnswerDecisionLock(
+  locked: Decision,
+  answer: string,
+  guard: LockGuard = configuredLockGuard(),
+): Promise<string> {
+  return (await guard.violatesLock(locked, answer)) ? withLockDirective(locked, answer) : answer;
+}
+
+/** Client-supplied history gets the keyword check only, so a long chat never costs a classifier call per turn. */
+function enforceHistoryDecisionLock(locked: Decision, answer: string): string {
+  return regexViolatesLock(locked, answer) ? withLockDirective(locked, answer) : answer;
 }
 
 export async function askCoach(
@@ -247,13 +253,13 @@ export async function askCoach(
         },
         ...history.map((turn): CoachTurn => ({
           role: turn.role,
-          content: turn.role === "assistant" ? enforceAnswerDecisionLock(today.decision, turn.content) : turn.content,
+          content: turn.role === "assistant" ? enforceHistoryDecisionLock(today.decision, turn.content) : turn.content,
         })),
         { role: "user", content: JSON.stringify({ question, today: metricSummary(today) }) },
       ],
     });
     if (!answer.trim()) throw new Error("Empty coach response");
-    return enforceAnswerDecisionLock(today.decision, answer);
+    return await enforceAnswerDecisionLock(today.decision, answer);
   } catch (error) {
     if (error instanceof CoachUnavailableError) throw error;
     throw new CoachUnavailableError();

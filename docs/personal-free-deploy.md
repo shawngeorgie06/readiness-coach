@@ -85,6 +85,7 @@ and injects it. These application values still need to be present:
 | `SESSION_SECRET` | Session signing secret; at least 32 characters |
 | `APPLE_BUNDLE_ID` | iOS bundle identifier |
 | `LLM_API_KEY` | Optional; enables Ask Coach |
+| `TYPESAFE_API_KEY` | Optional; Jev classifier checks Ask Coach answers against the locked decision (regex fallback when unset) |
 | `CORS_ORIGIN` | Optional browser origin |
 
 `LLM_BASE_URL` and `LLM_MODEL` already have application defaults. Never commit

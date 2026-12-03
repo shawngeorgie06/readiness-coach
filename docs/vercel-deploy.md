@@ -28,6 +28,7 @@ backed by the Neon project **Readiness Coach Fresh** (`aws-us-east-1`).
 | `SESSION_SECRET` | 32+ random chars |
 | `APPLE_BUNDLE_ID` | `com.readinesscoach.ReadinessCoach` |
 | `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` | coach model provider |
+| `TYPESAFE_API_KEY` | optional; a Jev classifier checks Ask Coach answers against the locked decision (keyword check when unset) |
 
 Set values over stdin so they stay out of shell history:
 

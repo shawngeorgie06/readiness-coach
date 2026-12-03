@@ -72,6 +72,7 @@ deploy+=(
   --env "APPLE_BUNDLE_ID=$APPLE_BUNDLE_ID"
 )
 [[ -z "${LLM_API_KEY:-}" ]] || deploy+=(--env "LLM_API_KEY=$LLM_API_KEY")
+[[ -z "${TYPESAFE_API_KEY:-}" ]] || deploy+=(--env "TYPESAFE_API_KEY=$TYPESAFE_API_KEY")
 [[ -z "${CORS_ORIGIN:-}" ]] || deploy+=(--env "CORS_ORIGIN=$CORS_ORIGIN")
 
 "${deploy[@]}"
