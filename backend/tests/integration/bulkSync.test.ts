@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "../../src/db.js";
 import { applySync } from "../../src/services/syncService.js";
 import { getReadinessHistory } from "../../src/services/todayService.js";
+import { AccountDeletedError, deleteUser } from "../../src/services/userService.js";
 import { resetTestDatabase } from "../helpers/testDatabase.js";
 
 const USER_ID = "bulk-user";
@@ -122,6 +123,53 @@ describe("applySync at backfill volume", () => {
     await applySync(late, DEFAULTS);
     expect(await getReadinessHistory(USER_ID, 1, date)).toEqual(after);
     expect(await prisma.dailyScore.findUniqueOrThrow({ where })).toEqual(freshScore);
+  });
+
+  it("keeps older cached rows after recent changes and invalidates the affected dates", async () => {
+    await applySync({ userId: USER_ID, samples: buildSamples(1), workouts: [] }, DEFAULTS);
+    await getReadinessHistory(USER_ID, 8, "2026-07-08");
+    const before = await prisma.dailyScore.findMany({ where: { userId: USER_ID }, orderBy: { date: "asc" } });
+    expect(before).toHaveLength(8);
+    const workouts = buildWorkouts(1).map((workout) => ({
+      ...workout,
+      startAt: "2026-07-07T12:00:00.000Z",
+      endAt: "2026-07-07T12:30:00.000Z",
+    }));
+    const payload = { userId: USER_ID, samples: [], workouts };
+
+    await applySync(payload, DEFAULTS);
+    const existingUser = await prisma.user.findUniqueOrThrow({ where: { id: USER_ID } });
+    const promoted = await prisma.dailyScore.findMany({
+      where: { userId: USER_ID, healthRevision: existingUser.healthRevision },
+      orderBy: { date: "asc" },
+    });
+    expect(promoted.map((row) => row.date.toISOString().slice(0, 10))).toEqual([
+      "2026-07-01", "2026-07-02", "2026-07-03", "2026-07-04", "2026-07-05", "2026-07-06",
+    ]);
+    expect(promoted.map((row) => row.updatedAt)).toEqual(before.slice(0, 6).map((row) => row.updatedAt));
+
+    await getReadinessHistory(USER_ID, 8, "2026-07-08");
+    await applySync(payload, DEFAULTS);
+    expect(await prisma.user.findUniqueOrThrow({ where: { id: USER_ID } })).toEqual(existingUser);
+
+    const [workout] = workouts;
+    await applySync({ ...payload, workouts: [{ ...workout!, durationMin: 40 }] }, DEFAULTS);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: USER_ID } })).healthRevision)
+      .toBe(existingUser.healthRevision + 1);
+  });
+
+  it("cannot recreate an account when an upload overlaps deletion", async () => {
+    const payload = { userId: USER_ID, samples: buildSamples(1), workouts: [] };
+    await applySync(payload, DEFAULTS);
+    const [, upload] = await Promise.allSettled([
+      deleteUser(USER_ID),
+      applySync({ ...payload, samples: buildSamples(SAMPLE_COUNT) }, DEFAULTS),
+    ]);
+
+    if (upload.status === "rejected") expect(upload.reason).toBeInstanceOf(AccountDeletedError);
+    expect(await prisma.user.findUnique({ where: { id: USER_ID } })).toBeNull();
+    expect(await prisma.healthSample.count({ where: { userId: USER_ID } })).toBe(0);
+    await expect(applySync(payload, DEFAULTS)).rejects.toBeInstanceOf(AccountDeletedError);
   });
 
   it("preserves timestamps, nulls and absent metadata exactly", async () => {

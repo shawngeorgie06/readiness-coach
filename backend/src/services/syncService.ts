@@ -79,8 +79,8 @@ function upsertSampleBatch(
   tx: Prisma.TransactionClient,
   userId: string,
   samples: SyncPayload["samples"]
-): Promise<number> {
-  return tx.$executeRaw`
+): Promise<Array<{ affectedAt: Date }>> {
+  return tx.$queryRaw`
     INSERT INTO "HealthSample" ("id", "userId", "hkUuid", "type", "startAt", "endAt", "value", "unit", "metadata")
     SELECT * FROM unnest(
       ${samples.map(newId)}::text[],
@@ -101,6 +101,7 @@ function upsertSampleBatch(
       "metadata" = EXCLUDED."metadata"
     WHERE ("HealthSample"."value", "HealthSample"."endAt", "HealthSample"."metadata")
       IS DISTINCT FROM (EXCLUDED."value", EXCLUDED."endAt", EXCLUDED."metadata")
+    RETURNING "startAt" AS "affectedAt"
   `;
 }
 
@@ -110,7 +111,7 @@ function upsertWorkoutBatch(
   userId: string,
   workouts: SyncPayload["workouts"],
   defaults: SyncDefaults
-): Promise<number> {
+): Promise<Array<{ affectedAt: Date }>> {
   const strains = workouts.map((workout) =>
     estimateWorkoutStrain({
       durationMin: workout.durationMin,
@@ -120,7 +121,11 @@ function upsertWorkoutBatch(
     })
   );
 
-  return tx.$executeRaw`
+  return tx.$queryRaw`
+    WITH previous AS MATERIALIZED (
+      SELECT "hkUuid", "endAt" FROM "Workout"
+      WHERE "userId" = ${userId} AND "hkUuid" = ANY(${workouts.map((workout) => workout.hkUuid)}::text[])
+    ), changed AS (
     INSERT INTO "Workout" ("id", "userId", "hkUuid", "sport", "startAt", "endAt", "durationMin", "avgHrBpm", "calories", "strain")
     SELECT * FROM unnest(
       ${workouts.map(newId)}::text[],
@@ -145,6 +150,10 @@ function upsertWorkoutBatch(
       "Workout"."calories", "Workout"."strain", "Workout"."endAt")
       IS DISTINCT FROM (EXCLUDED."sport", EXCLUDED."durationMin", EXCLUDED."avgHrBpm",
         EXCLUDED."calories", EXCLUDED."strain", EXCLUDED."endAt")
+    RETURNING "hkUuid", "startAt", "endAt"
+    )
+    SELECT LEAST(changed."startAt", changed."endAt", previous."endAt") AS "affectedAt"
+    FROM changed LEFT JOIN previous USING ("hkUuid")
   `;
 }
 
@@ -157,8 +166,6 @@ export async function applySync(
   payload: SyncPayload,
   defaults: SyncDefaults
 ) {
-  await assertNotDeleted(payload.userId);
-
   await prisma.$transaction(async (tx) => {
     await tx.user.upsert({
       where: { id: payload.userId },
@@ -166,22 +173,39 @@ export async function applySync(
       update: {},
     });
 
-    let changedRows = 0;
+    // Serialize same-user uploads so workout corrections see the previous end
+    // time and each revision promotion starts from the latest committed version.
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${payload.userId} FOR NO KEY UPDATE`;
+    await assertNotDeleted(payload.userId, tx);
+
+    let earliestChange = Infinity;
     for (const batch of batches(payload.samples, BULK_BATCH_SIZE)) {
-      changedRows += await upsertSampleBatch(tx, payload.userId, batch);
+      const changes = await upsertSampleBatch(tx, payload.userId, batch);
+      for (const change of changes) earliestChange = Math.min(earliestChange, change.affectedAt.getTime());
     }
 
     for (const batch of batches(payload.workouts, BULK_BATCH_SIZE)) {
-      changedRows += await upsertWorkoutBatch(tx, payload.userId, batch, defaults);
+      const changes = await upsertWorkoutBatch(tx, payload.userId, batch, defaults);
+      for (const change of changes) earliestChange = Math.min(earliestChange, change.affectedAt.getTime());
     }
 
-    if (changedRows > 0) {
-      await tx.user.update({
+    if (Number.isFinite(earliestChange)) {
+      const { healthRevision } = await tx.user.update({
         where: { id: payload.userId },
         data: { healthRevision: { increment: 1 } },
+        select: { healthRevision: true },
       });
+      // A score's latest input can be the end of its local-noon sleep window,
+      // up to 26 hours after the date's UTC midnight (UTC−14).
+      const cutoff = new Date(earliestChange - 26 * 60 * 60 * 1000);
+      await tx.$executeRaw`
+        UPDATE "DailyScore" SET "healthRevision" = ${healthRevision}
+        WHERE "userId" = ${payload.userId}
+          AND "healthRevision" = ${healthRevision - 1}
+          AND "date"::timestamp < ${cutoff}
+      `;
     }
-  });
+  }, { maxWait: 5_000, timeout: 20_000 });
 
   return {
     ok: true as const,

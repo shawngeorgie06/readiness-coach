@@ -225,7 +225,8 @@ export function sleepBounds(
  */
 export function sleepWindowForDate(date: Date, tzOffsetMinutes = 0): { start: Date; end: Date } {
   const noonUtc = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), 12, 0, 0, 0);
-  const end = new Date(noonUtc - tzOffsetMinutes * 60_000);
+  const offset = Math.max(-14 * 60, Math.min(14 * 60, tzOffsetMinutes));
+  const end = new Date(noonUtc - offset * 60_000);
   const start = new Date(end.getTime() - DAY_MS);
   return { start, end };
 }
