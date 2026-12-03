@@ -61,6 +61,11 @@ private final class FakeServer: @unchecked Sendable {
     private var _todayUsers: [String] = []
     private var _holdUploads = false
     private var _uploadsFail = false
+    private var _failUploadAt: Int?
+    var failUploadAt: Int? {
+        get { lock.withLock { _failUploadAt } }
+        set { lock.withLock { _failUploadAt = newValue } }
+    }
     private var _todayFails: (Int) -> Bool = { _ in false }
 
     var uploads: [SyncPayload] { lock.withLock { _uploads } }
@@ -92,8 +97,11 @@ private final class FakeServer: @unchecked Sendable {
     }
 
     fileprivate func upload(_ payload: SyncPayload) async throws -> SyncResult {
-        lock.withLock { _uploads.append(payload) }
-        if uploadsFail { throw Boom() }
+        let fails = lock.withLock {
+            _uploads.append(payload)
+            return _uploadsFail || _uploads.count == _failUploadAt
+        }
+        if fails { throw Boom() }
         // Bounded, so a regression fails its assertions instead of hanging the suite.
         for _ in 0..<1500 where holdUploads {
             try? await Task.sleep(nanoseconds: 2_000_000)
@@ -280,6 +288,25 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertTrue(sync.healthUploadFailed)
         XCTAssertEqual(outcome, .failed)
         XCTAssertNil(sync.healthSettledDay, "history waits for the rest of the upload")
+    }
+
+    func testReadFailureAfterPartialUploadKeepsHistoryBlockedUntilUploadFinishes() async {
+        signIn("a", token: "sA")
+        server.failUploadAt = 2
+        let first = await sync.syncNow(settings)
+        XCTAssertEqual(first, .failed)
+        XCTAssertEqual(sync.lastSyncSummary, "Uploaded 1 of 2 samples — the rest syncs next time.")
+        XCTAssertNil(sync.healthSettledDay)
+
+        health.readFails = true
+        let second = await sync.syncNow(settings)
+        XCTAssertEqual(second, .failed)
+        XCTAssertNil(sync.healthSettledDay, "a failed read cannot clear known pending samples")
+
+        health.readFails = false
+        let third = await sync.syncNow(settings)
+        XCTAssertEqual(third, .succeeded)
+        XCTAssertEqual(sync.healthSettledDay, store.currentDay)
     }
 
     func testHealthReadFailureBesideAFreshScoreFails() async {

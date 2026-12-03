@@ -225,19 +225,20 @@ final class SyncService: ObservableObject {
 
         var uploadedNewSamples = false
         var healthSynced = false
-        var uploadUnfinished = false
         switch healthPayload {
         case .samples(let payload):
             if payload.isEmpty {
                 lastSyncSummary = "No new HealthKit samples since last sync."
                 settings.lastSyncAt = Date()
                 healthSynced = true
+                settings.hasPendingHealthUpload = false
             } else {
+                settings.hasPendingHealthUpload = true
                 let upload = await uploadHealth(payload, api: api, settings: settings, run: run)
                 guard owns(run, settings) else { return .stopped }
                 uploadedNewSamples = upload.uploadedNew
                 healthSynced = upload.complete
-                uploadUnfinished = !upload.complete
+                settings.hasPendingHealthUpload = !upload.complete
             }
         case .readFailed(let error):
             applyHealthReadFailure(error)
@@ -248,7 +249,7 @@ final class SyncService: ObservableObject {
             break
         }
 
-        healthSettledDay = uploadUnfinished ? nil : day
+        healthSettledDay = settings.hasPendingHealthUpload ? nil : day
 
         var todayLoaded = preliminaryTodayLoaded
         if uploadedNewSamples {

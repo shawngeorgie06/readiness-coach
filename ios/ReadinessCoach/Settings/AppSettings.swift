@@ -15,6 +15,7 @@ final class AppSettings: ObservableObject {
             // HealthKit backfill rather than only samples newer than the last sync.
             if Self.normalized(oldValue) != Self.normalized(apiBaseURL) {
                 lastSyncAt = nil
+                hasPendingHealthUpload = false
                 lastRefreshAt = nil
             }
         }
@@ -31,7 +32,12 @@ final class AppSettings: ObservableObject {
             defaults.removeObject(forKey: Keys.token)
         }
     }
-    @Published var userId: String { didSet { defaults.set(userId, forKey: Keys.userId) } }
+    @Published var userId: String {
+        didSet {
+            defaults.set(userId, forKey: Keys.userId)
+            if oldValue != userId { hasPendingHealthUpload = false }
+        }
+    }
     @Published var appleDisplayName: String? {
         didSet { defaults.set(appleDisplayName, forKey: Keys.appleDisplayName) }
     }
@@ -60,6 +66,7 @@ final class AppSettings: ObservableObject {
             self.apiBaseURL = Self.defaultBaseURL
             defaults.set(Self.defaultBaseURL, forKey: Keys.baseURL)
             defaults.set(0, forKey: Keys.lastSync)
+            defaults.removeObject(forKey: Keys.pendingHealthUpload)
             defaults.set(0, forKey: Keys.lastRefresh)
         }
         // Prefer Keychain; migrate any legacy UserDefaults token once, then wipe it.
@@ -117,6 +124,12 @@ final class AppSettings: ObservableObject {
             objectWillChange.send()
             defaults.set(newValue?.timeIntervalSince1970 ?? 0, forKey: Keys.lastSync)
         }
+    }
+
+    /// A Health batch was read but has yet to finish uploading.
+    var hasPendingHealthUpload: Bool {
+        get { defaults.bool(forKey: Keys.pendingHealthUpload) }
+        set { defaults.set(newValue, forKey: Keys.pendingHealthUpload) }
     }
 
     /// Human-friendly "3m ago" text for the last successful sync, or nil if never.
@@ -211,6 +224,7 @@ final class AppSettings: ObservableObject {
         appleDisplayName = nil
         hasCompletedOnboarding = false
         lastSyncAt = nil
+        hasPendingHealthUpload = false
         lastRefreshAt = nil
     }
 
@@ -240,6 +254,7 @@ final class AppSettings: ObservableObject {
         static let userId = "userId"
         static let appleDisplayName = "appleDisplayName"
         static let onboarded = "hasCompletedOnboarding"
+        static let pendingHealthUpload = "pendingHealthUpload"
         static let lastSync = "lastSyncAt"
         static let lastRefresh = "lastRefreshAt"
         static let notificationsEnabled = "notificationsEnabled"

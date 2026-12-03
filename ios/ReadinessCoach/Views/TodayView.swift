@@ -325,9 +325,8 @@ struct TodayView: View {
         )
     }
 
-    /// History is safe to fetch once a sync today left no Health samples waiting
-    /// to upload and no sync is running: the server stores the scores it backfills, so an
-    /// earlier fetch would keep scores missing those samples.
+    /// Wait for today’s sync to finish and clear any known pending upload
+    /// before requesting history. Later uploads can still affect server scores.
     private var historyReady: Bool {
         !sync.isSyncing && sync.healthSettledDay == store.currentDay
     }
