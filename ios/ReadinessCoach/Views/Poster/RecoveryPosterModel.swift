@@ -55,14 +55,51 @@ enum RecoveryPosterModel {
 
     private static func sentence(_ metric: RecoveryMetric, _ baseline: MetricBaselineDTO) -> String? {
         guard let value = baseline.today else { return nil }
-        let reading = "\(metric.title) is \(metric.vital.format(value)) \(metric.unit)"
-        guard let band = baseline.neutralBand, let position = baseline.position else { return reading + "." }
-        let usual = "your usual \(metric.vital.format(band.low))–\(metric.vital.format(band.high))"
+        guard let band = baseline.neutralBand, let position = baseline.position else {
+            return "\(metric.title) is \(metric.vital.format(value)) \(metric.unit)."
+        }
+        let digits = fractionDigits(value: value, band: band, position: position)
+        let reading = "\(metric.title) is \(number(value, digits)) \(metric.unit)"
+        let usual = "your usual \(number(band.low, digits))–\(number(band.high, digits))"
         switch position {
         case .below: return "\(reading), under \(usual)."
         case .within: return "\(reading), within \(usual)."
         case .above: return "\(reading), over \(usual)."
         }
+    }
+
+    /// Whole numbers, unless rounding would put the reading on the wrong side
+    /// of the range the sentence names, e.g. 61.85 over 58.2–61.8 is not
+    /// "62, over 58–62". The server sends two decimals.
+    static func fractionDigits(value: Double, band: NeutralBandDTO, position: MetricPosition) -> Int {
+        for digits in 0...1 {
+            let (v, low, high) = (rounded(value, digits), rounded(band.low, digits), rounded(band.high, digits))
+            let agrees: Bool
+            switch position {
+            case .below: agrees = v < low
+            case .within: agrees = v >= low && v <= high
+            case .above: agrees = v > high
+            }
+            if agrees { return digits }
+        }
+        return 2
+    }
+
+    /// Rounded here, not by the formatter, so the check above and the text agree.
+    private static func rounded(_ value: Double, _ digits: Int) -> Double {
+        let scale = pow(10, Double(digits))
+        return (value * scale).rounded() / scale
+    }
+
+    private static func number(_ value: Double, _ digits: Int) -> String {
+        rounded(value, digits).formatted(.number.precision(.fractionLength(digits)).grouping(.never))
+    }
+
+    /// "No data yesterday." for a missing reading behind an earlier day's
+    /// score; the row's own caption otherwise.
+    static func comparisonCaption(_ caption: String, hasReading: Bool, scoredDay: String, currentDay: String) -> String {
+        guard !hasReading, scoredDay != currentDay else { return caption }
+        return "No data \(dayPhrase(scoredDay, currentDay: currentDay))."
     }
 
     /// The section heading for a run of days outside your usual range, newest
@@ -128,10 +165,11 @@ struct RecoveryReadings: Equatable {
 
     /// The server's call on the reading it scored; the band everywhere else.
     /// The server scores a UTC day while /body groups by local day, so a
-    /// local day can hold a different reading than the one it scored.
+    /// local day can hold a different reading than the one it scored. Both
+    /// send two decimals, so the same reading matches to within rounding.
     func isOff(on day: String) -> Bool {
         guard let value = values[day] else { return false }
-        if day == scoredDay, let scoredOff, let scoredValue, abs(value - scoredValue) < 0.5 { return scoredOff }
+        if day == scoredDay, let scoredOff, let scoredValue, abs(value - scoredValue) < 0.005 { return scoredOff }
         guard let band else { return false }
         return RecoveryBand.isOff(value, metric: metric, band: band)
     }

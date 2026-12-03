@@ -83,8 +83,8 @@ struct BodyView: View {
     /// readings with an old score.
     private func refreshAll() async {
         async let today = store.refresh(.today, force: true)
-        await refresh()
-        _ = await today
+        let body = await store.refresh(.body, force: true)
+        if await today, body { refreshCount += 1 }
     }
 
     // MARK: Sections
@@ -236,8 +236,11 @@ struct BodyView: View {
                     let baseline = vital.baseline(in: baselines)
                     let driver = TodayDriver(comparison: MetricComparison(metric: vital, baseline: baseline), band: baseline.neutralBand)
                     TodayDriverRow(
-                        name: driver.name, value: driver.value, tag: driver.tag,
-                        alarm: driver.alarm, caption: driver.caption
+                        name: driver.name, value: driver.value, tag: driver.tag, alarm: driver.alarm,
+                        caption: RecoveryPosterModel.comparisonCaption(
+                            driver.caption, hasReading: baseline.today != nil,
+                            scoredDay: today.date, currentDay: store.currentDay.date
+                        )
                     ) { openCoach(today: today, fromNumber: false) }
                 }
             } else {

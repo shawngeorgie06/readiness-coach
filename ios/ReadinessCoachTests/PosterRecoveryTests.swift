@@ -88,6 +88,35 @@ final class PosterRecoveryTests: XCTestCase {
         let baselines = baselines(hrv: baseline(today: 40, band: (48, 55), position: .below))
         let readings = RecoveryReadings(metric: .hrv, rows: rows, baselines: baselines, scoredDay: "2026-10-24")
         XCTAssertFalse(readings.isOff(on: "2026-10-24"), "60 ms is judged against the band")
+
+        // Close but different readings either side of a 47.50 ms cut.
+        let near = RecoveryReadings(
+            metric: .hrv, rows: [row("hrv_sdnn", "2026-10-24", avg: 47.6)],
+            baselines: self.baselines(hrv: baseline(today: 47.4, band: (47.5, 55), position: .below)),
+            scoredDay: "2026-10-24"
+        )
+        XCTAssertFalse(near.isOff(on: "2026-10-24"), "47.6 ms is not the 47.4 ms the server scored")
+    }
+
+    func testLedeShowsDecimalsWhenRoundingWouldContradictTheCall() {
+        var t = today(drivers: [])
+        t.baselines = baselines(restingHr: baseline(today: 61.87, band: (58.2, 61.8), position: .above))
+        XCTAssertEqual(RecoveryPosterModel.lede(t), "No HRV reading yet. Resting heart rate is 61.9 bpm, over your usual 58.2–61.8.")
+        t.baselines = baselines(restingHr: baseline(today: 61.83, band: (58.2, 61.8), position: .above))
+        XCTAssertEqual(RecoveryPosterModel.lede(t), "No HRV reading yet. Resting heart rate is 61.83 bpm, over your usual 58.20–61.80.")
+    }
+
+    func testComparisonCaptionNamesAnEarlierScoredDay() {
+        let caption = "Usually 48–55 ms."
+        XCTAssertEqual(RecoveryPosterModel.comparisonCaption("No data today.", hasReading: false, scoredDay: "2026-10-23", currentDay: "2026-10-24"), "No data yesterday.")
+        XCTAssertEqual(RecoveryPosterModel.comparisonCaption("No data today.", hasReading: false, scoredDay: "2026-10-24", currentDay: "2026-10-24"), "No data today.")
+        XCTAssertEqual(RecoveryPosterModel.comparisonCaption(caption, hasReading: true, scoredDay: "2026-10-23", currentDay: "2026-10-24"), caption)
+    }
+
+    func testHeadStacksOnlyWhenTheHeadlineCantShrinkBesideTheSticker() {
+        let layout = PosterHeadLayout()
+        XCTAssertTrue(layout.sideBySide(width: 362, head: 390, sticker: 86), "half-size headline fits beside the sticker")
+        XCTAssertFalse(layout.sideBySide(width: 335, head: 460, sticker: 112), "even half size is too wide")
     }
 
     func testWithoutABandNothingIsOffButTheScoredDay() {

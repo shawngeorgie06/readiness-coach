@@ -2,7 +2,8 @@ import Accessibility
 import SwiftUI
 
 /// The recovery headline with the recovery sticker beside it, or under it at
-/// accessibility sizes. The sticker opens the coach on recovery.
+/// accessibility sizes and wherever the headline can't shrink to fit beside
+/// it. The sticker opens the coach on recovery.
 struct RecoveryPosterHead: View {
     let today: TodayDTO
     let currentDay: String
@@ -15,7 +16,7 @@ struct RecoveryPosterHead: View {
         let head = PillarHeadModel(pillar: .recovery, today: today, currentDay: currentDay)
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
-            : AnyLayout(HStackLayout(alignment: .bottom, spacing: 8))
+            : AnyLayout(PosterHeadLayout())
         VStack(alignment: .leading, spacing: 12) {
             layout {
                 PosterHeadline(lead: words.lead, highlight: words.highlight, tail: words.tail)
@@ -35,6 +36,58 @@ struct RecoveryPosterHead: View {
                     .accessibilityHidden(true)
             }
         }
+    }
+}
+
+/// A headline and its sticker, bottom-aligned side by side while the headline
+/// can shrink to fit beside the sticker, and stacked once it can't.
+struct PosterHeadLayout: Layout {
+    var spacing: CGFloat = 8
+    var stackedSpacing: CGFloat = 16
+    /// `PosterHeadline` shrinks its lines to half size. A little over half
+    /// leaves room for the highlight's padding, which doesn't shrink.
+    var minimumScale: CGFloat = 0.55
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 2 else { return .zero }
+        let headIdeal = subviews[0].sizeThatFits(.unspecified)
+        let sticker = subviews[1].sizeThatFits(.unspecified)
+        let width = proposal.width ?? headIdeal.width + spacing + sticker.width
+        if sideBySide(width: width, head: headIdeal.width, sticker: sticker.width) {
+            let head = subviews[0].sizeThatFits(ProposedViewSize(width: width - spacing - sticker.width, height: nil))
+            return CGSize(width: width, height: max(head.height, sticker.height))
+        }
+        let head = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil))
+        return CGSize(width: width, height: head.height + stackedSpacing + sticker.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let headIdeal = subviews[0].sizeThatFits(.unspecified)
+        let sticker = subviews[1].sizeThatFits(.unspecified)
+        if sideBySide(width: bounds.width, head: headIdeal.width, sticker: sticker.width) {
+            let headWidth = bounds.width - spacing - sticker.width
+            let head = subviews[0].sizeThatFits(ProposedViewSize(width: headWidth, height: nil))
+            subviews[0].place(
+                at: CGPoint(x: bounds.minX, y: bounds.maxY - head.height),
+                proposal: ProposedViewSize(width: headWidth, height: head.height)
+            )
+            subviews[1].place(
+                at: CGPoint(x: bounds.maxX - sticker.width, y: bounds.maxY - sticker.height),
+                proposal: ProposedViewSize(sticker)
+            )
+        } else {
+            let head = subviews[0].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: head.height))
+            subviews[1].place(
+                at: CGPoint(x: bounds.minX, y: bounds.minY + head.height + stackedSpacing),
+                proposal: ProposedViewSize(sticker)
+            )
+        }
+    }
+
+    func sideBySide(width: CGFloat, head: CGFloat, sticker: CGFloat) -> Bool {
+        head * minimumScale + spacing + sticker <= width
     }
 }
 
