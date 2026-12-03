@@ -76,7 +76,7 @@ struct SleepNightBlock: View {
                     .padding(.top, 4)
                     .accessibilityHidden(true)
                 }
-                SleepHypnogram(poster: poster)
+                PosterEntrance { SleepHypnogram(poster: poster, reveal: $0) }
                     .frame(height: 134)
                     .padding(.top, 14)
                     .accessibilityElement(children: .ignore)
@@ -88,8 +88,15 @@ struct SleepNightBlock: View {
 }
 
 /// Stage lanes through the night, Awake on top and Deep at the bottom.
-struct SleepHypnogram: View {
+struct SleepHypnogram: View, Animatable {
     let poster: SleepPoster
+    /// The entrance, 0…1; drawn finished at 1.
+    var reveal: Double = 1
+
+    var animatableData: Double {
+        get { reveal }
+        set { reveal = newValue }
+    }
 
     var body: some View {
         Canvas { context, size in
@@ -110,27 +117,35 @@ struct SleepHypnogram: View {
                 context.stroke(rule, with: .color(cream.opacity(0.22)), style: StrokeStyle(lineWidth: 1, dash: [1, 3]))
             }
 
-            for connector in geometry.connectors {
-                var line = Path()
-                line.move(to: CGPoint(x: connector.x, y: connector.top))
-                line.addLine(to: CGPoint(x: connector.x, y: connector.bottom))
-                context.stroke(line, with: .color(cream.opacity(0.7)), lineWidth: 1.5)
-            }
-            for block in geometry.blocks {
-                let path = Path(roundedRect: block, cornerRadius: 3)
-                context.fill(path, with: .color(cream))
-                context.stroke(path, with: .color(ink), lineWidth: 1.5)
-            }
-            // Over the awake blocks before you fell asleep, so they can't hide it.
-            if let late = geometry.late {
-                let bar = Path(roundedRect: late, cornerRadius: 3)
-                context.fill(bar, with: .color(Poster.tomato))
-                context.stroke(bar, with: .color(ink), lineWidth: 1.5)
-                if let minutes = poster.minutesLate {
-                    context.draw(
-                        small("\(SleepPosterModel.duration(minutes)) late"),
-                        at: CGPoint(x: late.minX, y: late.minY - 3), anchor: .bottomLeading
-                    )
+            // The night draws on from evening to morning.
+            let wipe = PosterMotion.easeOut(PosterMotion.window(reveal, start: 0.06, length: 0.5))
+            context.drawLayer { night in
+                if wipe < 1 {
+                    let edge = wipe > 0 ? SleepNightGeometry.labelWidth + (size.width - SleepNightGeometry.labelWidth) * wipe : 0
+                    night.clip(to: Path(CGRect(x: 0, y: 0, width: edge, height: size.height)))
+                }
+                for connector in geometry.connectors {
+                    var line = Path()
+                    line.move(to: CGPoint(x: connector.x, y: connector.top))
+                    line.addLine(to: CGPoint(x: connector.x, y: connector.bottom))
+                    night.stroke(line, with: .color(cream.opacity(0.7)), lineWidth: 1.5)
+                }
+                for block in geometry.blocks {
+                    let path = Path(roundedRect: block, cornerRadius: 3)
+                    night.fill(path, with: .color(cream))
+                    night.stroke(path, with: .color(ink), lineWidth: 1.5)
+                }
+                // Over the awake blocks before you fell asleep, so they can't hide it.
+                if let late = geometry.late {
+                    let bar = Path(roundedRect: late, cornerRadius: 3)
+                    night.fill(bar, with: .color(Poster.tomato))
+                    night.stroke(bar, with: .color(ink), lineWidth: 1.5)
+                    if let minutes = poster.minutesLate {
+                        night.draw(
+                            small("\(SleepPosterModel.duration(minutes)) late"),
+                            at: CGPoint(x: late.minX, y: late.minY - 3), anchor: .bottomLeading
+                        )
+                    }
                 }
             }
 
@@ -244,7 +259,7 @@ struct SleepFortnightBlock: View {
             if fortnight.hasSpans {
                 legend.padding(.top, 4)
                 VStack(alignment: .leading, spacing: 6) {
-                    SleepFortnightChart(fortnight: fortnight)
+                    PosterEntrance { SleepFortnightChart(fortnight: fortnight, reveal: $0) }
                         .frame(height: 160)
                         // The summary, then one stop per recorded night.
                         .accessibilityChildren {
@@ -317,8 +332,15 @@ struct SleepFortnightBlock: View {
 }
 
 /// Evening at the top, morning at the bottom; missing nights stay empty.
-struct SleepFortnightChart: View {
+struct SleepFortnightChart: View, Animatable {
     let fortnight: SleepFortnight
+    /// The entrance, 0…1; drawn finished at 1.
+    var reveal: Double = 1
+
+    var animatableData: Double {
+        get { reveal }
+        set { reveal = newValue }
+    }
 
     var body: some View {
         Canvas { context, size in
@@ -342,8 +364,12 @@ struct SleepFortnightChart: View {
                 path.addLine(to: CGPoint(x: plotRight, y: y))
                 context.stroke(path, with: .color(cream.opacity(0.7)), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
             }
-            for bar in geometry.bars {
-                let path = Path(roundedRect: bar.rect, cornerRadius: 3)
+            // Each night grows down from bedtime, left to right.
+            for (order, bar) in geometry.bars.enumerated() {
+                let grow = PosterMotion.barRise(reveal, index: order, count: geometry.bars.count)
+                guard grow > 0 else { continue }
+                let rect = CGRect(x: bar.rect.minX, y: bar.rect.minY, width: bar.rect.width, height: bar.rect.height * grow)
+                let path = Path(roundedRect: rect, cornerRadius: min(3, rect.height / 2))
                 context.fill(path, with: .color(bar.isLate ? Poster.tomato : cream))
                 context.stroke(path, with: .color(Poster.onTomato), lineWidth: 1.5)
             }

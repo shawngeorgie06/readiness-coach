@@ -21,6 +21,8 @@ enum Poster {
     /// Rule between list rows.
     static let rule: CGFloat = 2
     static let radius: CGFloat = 14
+    /// The main button's hard shadow sits this far down and right.
+    static let shadowOffset: CGFloat = 5
 }
 
 /// Archivo Black for headlines and numbers; static Archivo instances for the rest.
@@ -135,6 +137,35 @@ struct PosterHeadline: View {
     }
 
     var body: some View {
+        // The words rise in, then the tomato box sweeps on behind its line.
+        PosterEntrance(duration: PosterMotion.headlineDuration) { progress in
+            PosterHeadlineLines(lines: lines, highlight: highlight, size: size, progress: progress)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// The headline's lines at a point in its entrance.
+private struct PosterHeadlineLines: View, Animatable {
+    let lines: [String]
+    let highlight: Int
+    let size: CGFloat
+    var progress: Double
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        let total = PosterMotion.headlineDuration
+        let rise = PosterMotion.easeOut(PosterMotion.window(progress, start: 0, length: 0.38, of: total))
+        let shown = PosterMotion.easeOut(PosterMotion.window(progress, start: 0, length: 0.3, of: total))
+        let sweep = PosterMotion.easeOut(PosterMotion.window(
+            progress, start: PosterMotion.sweepDelay, length: PosterMotion.sweepDuration, of: total
+        ))
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(lines.enumerated()), id: \.offset) { index, text in
                 if index == highlight {
@@ -147,6 +178,7 @@ struct PosterHeadline: View {
                         .padding(.vertical, 1)
                         .background(Poster.tomato)
                         .overlay(Rectangle().strokeBorder(Poster.ink, lineWidth: Poster.border))
+                        .mask { Rectangle().scaleEffect(x: sweep, y: 1, anchor: .leading) }
                         .rotationEffect(.degrees(-3))
                         .padding(.vertical, 4)
                 } else {
@@ -154,9 +186,8 @@ struct PosterHeadline: View {
                 }
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spoken)
-        .accessibilityAddTraits(.isHeader)
+        .opacity(shown)
+        .offset(y: 14 * (1 - rise))
     }
 
     private func line(_ text: String) -> some View {
@@ -177,12 +208,25 @@ struct PosterSticker: View {
     @ScaledMetric(relativeTo: .title) private var diameter: CGFloat = 86
     /// `diameter` reads the size outside the cap below, so it stops growing there too.
     private var size: CGFloat { min(diameter, 120) }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        // Slaps on a little too big and too tilted, then settles at 4°.
+        PosterEntrance(duration: PosterMotion.slapDuration, delay: PosterMotion.slapDelay) { progress in
+            disc.modifier(PosterSlapEffect(progress: progress))
+        }
+        // Past this the labels reach the disc's narrow top and bottom; callers
+        // give the sticker an accessibility label with the full value.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    private var disc: some View {
         VStack(spacing: 0) {
             Text(top.uppercased()).font(PosterFont.text(9, .extraBold, relativeTo: .caption2)).tracking(0.6)
                 .lineLimit(1).minimumScaleFactor(0.4)
             Text(value).font(PosterFont.display(34, relativeTo: .title)).lineLimit(1).minimumScaleFactor(0.6)
+                .contentTransition(.numericText())
+                .animation(reduceMotion ? nil : PosterMotion.roll, value: value)
             Text(bottom.uppercased()).font(PosterFont.text(9, .extraBold, relativeTo: .caption2)).tracking(0.6)
                 .lineLimit(1).minimumScaleFactor(0.4)
         }
@@ -192,10 +236,6 @@ struct PosterSticker: View {
         .frame(width: size, height: size)
         .background(Poster.cobalt, in: Circle())
         .overlay(Circle().strokeBorder(Poster.ink, lineWidth: Poster.border))
-        .rotationEffect(.degrees(4))
-        // Past this the labels reach the disc's narrow top and bottom; callers
-        // give the sticker an accessibility label with the full value.
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 }
 
@@ -217,12 +257,23 @@ struct PosterTag: View {
 }
 
 /// The main action: tomato, ink outline, hard 5/5 ink shadow. One per screen.
+/// Pressing sinks it into the shadow, which disappears; it springs back on
+/// release. Under Reduced Motion it dims instead of moving.
 struct PosterButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
     func makeBody(configuration: Configuration) -> some View {
-        let pressed = configuration.isPressed
-        configuration.label
+        PosterButtonBody(label: configuration.label, pressed: configuration.isPressed)
+    }
+}
+
+private struct PosterButtonBody: View {
+    let label: ButtonStyleConfiguration.Label
+    let pressed: Bool
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let sink: CGFloat = pressed && !reduceMotion ? Poster.shadowOffset : 0
+        label
             .font(PosterFont.text(16, .black, relativeTo: .headline))
             .foregroundStyle(isEnabled ? Poster.onTomato : Poster.inkMuted)
             .multilineTextAlignment(.center)
@@ -231,13 +282,15 @@ struct PosterButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity, minHeight: 54)
             .background(isEnabled ? Poster.tomato : Palette.surfaceHi, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(isEnabled ? Poster.ink : Poster.inkMuted, lineWidth: Poster.border))
+            .opacity(pressed && reduceMotion ? 0.8 : 1)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(isEnabled ? Poster.onTomato : .clear)
-                    .offset(x: pressed ? 1 : 5, y: pressed ? 1 : 5)
+                    .offset(x: Poster.shadowOffset - sink, y: Poster.shadowOffset - sink)
             )
-            .offset(x: pressed ? 4 : 0, y: pressed ? 4 : 0)
+            .offset(x: sink, y: sink)
             .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .animation(reduceMotion ? PosterMotion.fade : (pressed ? PosterMotion.press : PosterMotion.release), value: pressed)
     }
 }
 

@@ -74,7 +74,7 @@ struct TodayTrendBlock: View {
             if trend.hasData {
                 legend.padding(.top, 6)
                 VStack(alignment: .leading, spacing: 6) {
-                    TodayTrendChart(trend: trend).frame(height: 126)
+                    PosterEntrance { TodayTrendChart(trend: trend, reveal: $0) }.frame(height: 126)
                     TodayTrendAxis(trend: trend)
                 }
                 .padding(.top, 10)
@@ -176,8 +176,15 @@ private struct DashedLine: Shape {
 
 /// Readiness in the top lane, sleep bars in the bottom lane, one slot per day.
 /// Missing days stay empty; today's bar and dot are tomato.
-struct TodayTrendChart: View {
+struct TodayTrendChart: View, Animatable {
     let trend: TodayTrend
+    /// The entrance, 0…1; drawn finished at 1.
+    var reveal: Double = 1
+
+    var animatableData: Double {
+        get { reveal }
+        set { reveal = newValue }
+    }
 
     var body: some View {
         Canvas { context, size in
@@ -187,33 +194,50 @@ struct TodayTrendChart: View {
                 var line = Path()
                 line.move(to: CGPoint(x: 0, y: average))
                 line.addLine(to: CGPoint(x: size.width, y: average))
-                context.stroke(line, with: .color(Poster.onCobalt.opacity(0.55)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                let shown = PosterMotion.window(reveal, start: 0, length: 0.2)
+                context.stroke(line, with: .color(Poster.onCobalt.opacity(0.55 * shown)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
             }
 
-            for bar in geometry.bars {
-                let shape = Path(roundedRect: bar.rect, cornerRadius: 2)
+            // Bars rise left to right, then the line draws on over them.
+            for (index, bar) in geometry.bars.enumerated() {
+                let rise = PosterMotion.barRise(reveal, index: index, count: geometry.bars.count)
+                guard rise > 0 else { continue }
+                let height = bar.rect.height * rise
+                let rect = CGRect(x: bar.rect.minX, y: bar.rect.maxY - height, width: bar.rect.width, height: height)
+                let shape = Path(roundedRect: rect, cornerRadius: min(2, height / 2))
                 context.fill(shape, with: .color(bar.isLast ? Poster.tomato : Poster.onCobalt))
                 context.stroke(shape, with: .color(Poster.onTomato), lineWidth: 1.5)
             }
 
-            for run in geometry.readinessRuns {
-                if run.count == 1, let point = run.first {
-                    let dot = Path(ellipseIn: CGRect(x: point.x - 2, y: point.y - 2, width: 4, height: 4))
-                    context.fill(dot, with: .color(Poster.onCobalt))
-                } else {
-                    var line = Path()
-                    line.addLines(run)
-                    context.stroke(line, with: .color(Poster.onCobalt), style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
+            let draw = PosterMotion.lineDraw(reveal)
+            if draw > 0 {
+                context.drawLayer { layer in
+                    if draw < 1 {
+                        layer.clip(to: Path(CGRect(x: 0, y: 0, width: size.width * draw, height: size.height)))
+                    }
+                    for run in geometry.readinessRuns {
+                        if run.count == 1, let point = run.first {
+                            let dot = Path(ellipseIn: CGRect(x: point.x - 2, y: point.y - 2, width: 4, height: 4))
+                            layer.fill(dot, with: .color(Poster.onCobalt))
+                        } else {
+                            var line = Path()
+                            line.addLines(run)
+                            layer.stroke(line, with: .color(Poster.onCobalt), style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
+                        }
+                    }
                 }
             }
 
-            if let end = geometry.readinessEnd, let value = trend.days.last?.readiness {
-                let dot = Path(ellipseIn: CGRect(x: end.x - 5, y: end.y - 5, width: 10, height: 10))
+            let pop = PosterMotion.endPop(reveal)
+            if pop > 0, let end = geometry.readinessEnd, let value = trend.days.last?.readiness {
+                let radius = 5 * pop
+                let dot = Path(ellipseIn: CGRect(x: end.x - radius, y: end.y - radius, width: radius * 2, height: radius * 2))
                 context.fill(dot, with: .color(Poster.tomato))
                 context.stroke(dot, with: .color(Poster.onTomato), lineWidth: 1.5)
                 let label = Text("\(Int(value.rounded()))")
                     .font(PosterFont.display(13, relativeTo: .caption))
                     .foregroundColor(Poster.onCobalt)
+                context.opacity = min(pop, 1)
                 context.draw(label, at: CGPoint(x: end.x - 9, y: end.y), anchor: .trailing)
             }
         }
