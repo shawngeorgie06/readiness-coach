@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "../db.js";
@@ -74,13 +75,12 @@ function newId(): string {
  * round trip. That is the point: sync is round-trip bound against a remote
  * database, and the previous row-at-a-time upsert paid one trip per sample.
  */
-async function upsertSampleBatch(
+function upsertSampleBatch(
+  tx: Prisma.TransactionClient,
   userId: string,
   samples: SyncPayload["samples"]
-): Promise<void> {
-  if (samples.length === 0) return;
-
-  await prisma.$executeRaw`
+): Promise<number> {
+  return tx.$executeRaw`
     INSERT INTO "HealthSample" ("id", "userId", "hkUuid", "type", "startAt", "endAt", "value", "unit", "metadata")
     SELECT * FROM unnest(
       ${samples.map(newId)}::text[],
@@ -99,17 +99,18 @@ async function upsertSampleBatch(
       "value" = EXCLUDED."value",
       "endAt" = EXCLUDED."endAt",
       "metadata" = EXCLUDED."metadata"
+    WHERE ("HealthSample"."value", "HealthSample"."endAt", "HealthSample"."metadata")
+      IS DISTINCT FROM (EXCLUDED."value", EXCLUDED."endAt", EXCLUDED."metadata")
   `;
 }
 
 /** As `upsertSampleBatch`, with strain computed in JS before the statement runs. */
-async function upsertWorkoutBatch(
+function upsertWorkoutBatch(
+  tx: Prisma.TransactionClient,
   userId: string,
   workouts: SyncPayload["workouts"],
   defaults: SyncDefaults
-): Promise<void> {
-  if (workouts.length === 0) return;
-
+): Promise<number> {
   const strains = workouts.map((workout) =>
     estimateWorkoutStrain({
       durationMin: workout.durationMin,
@@ -119,7 +120,7 @@ async function upsertWorkoutBatch(
     })
   );
 
-  await prisma.$executeRaw`
+  return tx.$executeRaw`
     INSERT INTO "Workout" ("id", "userId", "hkUuid", "sport", "startAt", "endAt", "durationMin", "avgHrBpm", "calories", "strain")
     SELECT * FROM unnest(
       ${workouts.map(newId)}::text[],
@@ -140,6 +141,10 @@ async function upsertWorkoutBatch(
       "calories" = EXCLUDED."calories",
       "strain" = EXCLUDED."strain",
       "endAt" = EXCLUDED."endAt"
+    WHERE ("Workout"."sport", "Workout"."durationMin", "Workout"."avgHrBpm",
+      "Workout"."calories", "Workout"."strain", "Workout"."endAt")
+      IS DISTINCT FROM (EXCLUDED."sport", EXCLUDED."durationMin", EXCLUDED."avgHrBpm",
+        EXCLUDED."calories", EXCLUDED."strain", EXCLUDED."endAt")
   `;
 }
 
@@ -154,19 +159,29 @@ export async function applySync(
 ) {
   await assertNotDeleted(payload.userId);
 
-  await prisma.user.upsert({
-    where: { id: payload.userId },
-    create: { id: payload.userId },
-    update: {},
+  await prisma.$transaction(async (tx) => {
+    await tx.user.upsert({
+      where: { id: payload.userId },
+      create: { id: payload.userId },
+      update: {},
+    });
+
+    let changedRows = 0;
+    for (const batch of batches(payload.samples, BULK_BATCH_SIZE)) {
+      changedRows += await upsertSampleBatch(tx, payload.userId, batch);
+    }
+
+    for (const batch of batches(payload.workouts, BULK_BATCH_SIZE)) {
+      changedRows += await upsertWorkoutBatch(tx, payload.userId, batch, defaults);
+    }
+
+    if (changedRows > 0) {
+      await tx.user.update({
+        where: { id: payload.userId },
+        data: { healthRevision: { increment: 1 } },
+      });
+    }
   });
-
-  for (const batch of batches(payload.samples, BULK_BATCH_SIZE)) {
-    await upsertSampleBatch(payload.userId, batch);
-  }
-
-  for (const batch of batches(payload.workouts, BULK_BATCH_SIZE)) {
-    await upsertWorkoutBatch(payload.userId, batch, defaults);
-  }
 
   return {
     ok: true as const,

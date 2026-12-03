@@ -470,38 +470,27 @@ export async function computeScore(
   if (currentHrv == null) missing.push("hrv");
   if (currentRhr == null) missing.push("resting_heart_rate");
 
+  // Capture the revision before reading inputs. A concurrent upload can make
+  // this result old, but can never cause it to be stored under the new revision.
+  const scoreFields = {
+    healthRevision: user.healthRevision,
+    sleepScore: readiness.sleep.score,
+    recoveryScore: readiness.recovery.score,
+    loadScore: readiness.load.score,
+    readiness: readiness.readiness,
+    decision: readiness.decision,
+    overrides: readiness.overridesApplied,
+    calibrating: readiness.calibrating,
+    drivers: {
+      sleep: readiness.sleep.drivers,
+      recovery: readiness.recovery.drivers,
+      load: readiness.load.drivers,
+    },
+  };
   await prisma.dailyScore.upsert({
     where: { userId_date: { userId, date: targetStart } },
-    create: {
-      userId,
-      date: targetStart,
-      sleepScore: readiness.sleep.score,
-      recoveryScore: readiness.recovery.score,
-      loadScore: readiness.load.score,
-      readiness: readiness.readiness,
-      decision: readiness.decision,
-      overrides: readiness.overridesApplied,
-      calibrating: readiness.calibrating,
-      drivers: {
-        sleep: readiness.sleep.drivers,
-        recovery: readiness.recovery.drivers,
-        load: readiness.load.drivers,
-      },
-    },
-    update: {
-      sleepScore: readiness.sleep.score,
-      recoveryScore: readiness.recovery.score,
-      loadScore: readiness.load.score,
-      readiness: readiness.readiness,
-      decision: readiness.decision,
-      overrides: readiness.overridesApplied,
-      calibrating: readiness.calibrating,
-      drivers: {
-        sleep: readiness.sleep.drivers,
-        recovery: readiness.recovery.drivers,
-        load: readiness.load.drivers,
-      },
-    },
+    create: { userId, date: targetStart, ...scoreFields },
+    update: scoreFields,
   });
 
   const response: Omit<TodayResponse, "advisor"> = {
@@ -567,7 +556,7 @@ export async function getReadinessHistory(
   }
 
   const existing = await prisma.dailyScore.findMany({
-    where: { userId, date: { gte: startDate, lte: target } },
+    where: { userId, date: { gte: startDate, lte: target }, healthRevision: user.healthRevision },
   });
   const stored = new Map(existing.map((score) => [score.date.toISOString().slice(0, 10), score]));
 
@@ -576,12 +565,8 @@ export async function getReadinessHistory(
   for (let index = 0; index < total; index += 1) {
     const day = addDays(startDate, index);
     const iso = day.toISOString().slice(0, 10);
-    let row = stored.get(iso);
-    if (row == null) {
-      await computeScore(userId, iso, tzOffsetMinutes);
-      row = (await prisma.dailyScore.findUnique({ where: { userId_date: { userId, date: day } } })) ?? undefined;
-    }
-    if (row != null) {
+    const row = stored.get(iso);
+    if (row) {
       data.push({
         date: iso,
         readiness: row.readiness,
@@ -590,6 +575,18 @@ export async function getReadinessHistory(
         recoveryScore: row.recoveryScore,
         loadScore: row.loadScore,
         calibrating: row.calibrating,
+      });
+    } else {
+      const score = await computeScore(userId, iso, tzOffsetMinutes);
+      if (score.date !== iso) continue;
+      data.push({
+        date: iso,
+        readiness: score.readiness,
+        decision: score.decision,
+        sleepScore: score.pillars.sleep.score,
+        recoveryScore: score.pillars.recovery.score,
+        loadScore: score.pillars.load.score,
+        calibrating: score.calibrating,
       });
     }
   }

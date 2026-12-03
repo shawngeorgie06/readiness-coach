@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "../../src/db.js";
 import { applySync } from "../../src/services/syncService.js";
+import { getReadinessHistory } from "../../src/services/todayService.js";
 import { resetTestDatabase } from "../helpers/testDatabase.js";
 
 const USER_ID = "bulk-user";
@@ -89,6 +90,38 @@ describe("applySync at backfill volume", () => {
     expect(workout?.durationMin).toBe(45);
     // Strain is recomputed from the new duration rather than left stale.
     expect(workout?.strain).toBeGreaterThan(0);
+  });
+
+  it("recomputes history after late samples and ignores an older computation written after sync", async () => {
+    const date = "2026-07-01";
+    const where = { userId_date: { userId: USER_ID, date: new Date(date) } };
+    await applySync({ userId: USER_ID, samples: buildSamples(1), workouts: [] }, DEFAULTS);
+    const before = await getReadinessHistory(USER_ID, 1, date);
+    const oldScore = await prisma.dailyScore.findUniqueOrThrow({ where });
+
+    const lateSample = {
+      hkUuid: "late-sleep",
+      type: "sleep_analysis" as const,
+      startAt: "2026-07-01T00:00:00.000Z",
+      endAt: "2026-07-01T08:00:00.000Z",
+      metadata: { stage: "core" },
+    };
+    const late = { userId: USER_ID, samples: [lateSample], workouts: [] };
+    await applySync(late, DEFAULTS);
+
+    // A score calculation that read the old inputs may finish after the upload.
+    await prisma.dailyScore.update({
+      where,
+      data: { healthRevision: oldScore.healthRevision, sleepScore: oldScore.sleepScore },
+    });
+    const after = await getReadinessHistory(USER_ID, 1, date);
+    expect(after.data[0]?.sleepScore).toBeGreaterThan(before.data[0]!.sleepScore);
+    const freshScore = await prisma.dailyScore.findUniqueOrThrow({ where });
+    expect(freshScore.healthRevision).toBeGreaterThan(oldScore.healthRevision);
+
+    await applySync(late, DEFAULTS);
+    expect(await getReadinessHistory(USER_ID, 1, date)).toEqual(after);
+    expect(await prisma.dailyScore.findUniqueOrThrow({ where })).toEqual(freshScore);
   });
 
   it("preserves timestamps, nulls and absent metadata exactly", async () => {
