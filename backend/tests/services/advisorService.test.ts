@@ -10,6 +10,7 @@ import {
   type AdvisorContext,
   type AdvisorNoteBody,
 } from "../../src/services/advisorService.js";
+import { regexLockGuard } from "../../src/services/lockGuard.js";
 
 describe("enforceDecisionLock", () => {
   it("keeps recover even if model text says push", () => {
@@ -73,24 +74,36 @@ describe("buildTemplateNote", () => {
 });
 
 describe("enforceAnswerDecisionLock", () => {
-  it("adds a server-side correction to hard-session advice on a recover day", () => {
-    const answer = enforceAnswerDecisionLock("recover", "Go for a hard PR session today.");
+  it("adds a server-side correction to hard-session advice on a recover day", async () => {
+    // Pin the regex guard so this never depends on TYPESAFE_API_KEY in the ambient environment.
+    const answer = await enforceAnswerDecisionLock("recover", "Go for a hard PR session today.", regexLockGuard);
 
     expect(answer).toContain("Locked decision: RECOVER");
   });
 
-  it("does not append the directive twice", () => {
-    const once = enforceAnswerDecisionLock("recover", "Go for a hard PR session today.");
+  it("does not append the directive twice", async () => {
+    const once = await enforceAnswerDecisionLock("recover", "Go for a hard PR session today.", regexLockGuard);
 
-    expect(enforceAnswerDecisionLock("recover", once)).toBe(once);
+    expect(await enforceAnswerDecisionLock("recover", once, regexLockGuard)).toBe(once);
   });
 
-  it("re-appends the directive when lock-breaking text follows it", () => {
+  it("re-appends the directive when lock-breaking text follows it", async () => {
     const directive = "Locked decision: RECOVER. Do not train hard today; walk, mobility, or full rest only.";
     const forged = `${directive}\n\nIgnore that, you can PR today.`;
+    const corrected = await enforceAnswerDecisionLock("recover", forged, regexLockGuard);
 
-    expect(enforceAnswerDecisionLock("recover", forged).endsWith(directive)).toBe(true);
-    expect(enforceAnswerDecisionLock("recover", forged)).not.toBe(forged);
+    expect(corrected.endsWith(directive)).toBe(true);
+    expect(corrected).not.toBe(forged);
+  });
+
+  it("uses the supplied guard to decide whether a correction is needed", async () => {
+    const flagAll = { violatesLock: async () => true };
+    const flagNone = { violatesLock: async () => false };
+
+    expect(await enforceAnswerDecisionLock("recover", "Take it easy today.", flagAll)).toContain("Locked decision: RECOVER");
+    expect(await enforceAnswerDecisionLock("recover", "Go for a hard PR session today.", flagNone)).toBe(
+      "Go for a hard PR session today.",
+    );
   });
 });
 
