@@ -47,6 +47,9 @@ struct MainTabView: View {
     @StateObject private var tabs = TabRouter(
         initial: ProcessInfo.processInfo.environment["START_TAB"].flatMap { Int($0) } ?? 0
     )
+    /// The Poster tab bar's height. Tab pages don't inherit the outer inset,
+    /// so their scroll views reserve it; otherwise the bar covers their ends.
+    @State private var tabBarHeight: CGFloat = 0
 
     var body: some View {
         TabView(selection: $tabs.selection) {
@@ -57,12 +60,14 @@ struct MainTabView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             PosterTabBar(selection: $tabs.selection)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tabBarHeight = $0 }
         }
         .environmentObject(tabs)
     }
 
     private func tab(_ tab: AppTab, @ViewBuilder content: () -> some View) -> some View {
         content()
+            .contentMargins(.bottom, tabBarHeight, for: .automatic)
             .toolbar(.hidden, for: .tabBar)
             .tag(tab.rawValue)
     }

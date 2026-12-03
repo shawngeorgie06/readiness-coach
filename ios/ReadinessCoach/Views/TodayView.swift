@@ -406,7 +406,7 @@ struct TodayView: View {
 
 /// One opening of the coach sheet. `fromNumber` is true when a score was
 /// tapped, which is when the number zooms into the coach header.
-private struct CoachRequest: Identifiable {
+struct CoachRequest: Identifiable {
     let id = UUID()
     /// Frozen at the tap so a refresh cannot change the day mid-conversation.
     let today: TodayDTO

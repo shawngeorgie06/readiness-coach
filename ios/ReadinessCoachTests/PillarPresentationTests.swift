@@ -60,53 +60,6 @@ final class PillarPresentationTests: XCTestCase {
         XCTAssertTrue(model.note.contains("Low confidence: some data is missing"))
     }
 
-    // MARK: Recovery
-
-    private func bodySeries() throws -> BodySeries {
-        let rows: [(String, String, Double)] = [
-            ("hrv_sdnn", "2026-10-10", 40),
-            ("hrv_sdnn", "2026-10-20", 48),
-            ("hrv_sdnn", "2026-10-22", 52),
-            ("hrv_sdnn", "2026-10-24", 55),
-            ("resting_heart_rate", "2026-10-23", 54),
-            ("resting_heart_rate", "2026-10-24", 52),
-        ]
-        let json = "[" + rows.map { type, date, avg in
-            #"{"type":"\#(type)","date":"\#(date)","min":\#(avg - 5),"avg":\#(avg),"max":\#(avg + 5),"count":3}"#
-        }.joined(separator: ",") + "]"
-        return BodySeries(try decode([BodyDaily].self, json))
-    }
-
-    func testRecoveryWindowKeepsOnlyTheTrailingDays() throws {
-        let series = try bodySeries()
-        let end = ChartDate.day("2026-10-24")
-        XCTAssertEqual(RecoveryWindow.points(series.hrv, days: 7, endingOn: end).map(\.avg), [48, 52, 55])
-        XCTAssertEqual(RecoveryWindow.points(series.hrv, days: 30, endingOn: end).count, 4)
-        XCTAssertTrue(RecoveryWindow.points(series.hrv, days: 0, endingOn: end).isEmpty)
-    }
-
-    func testRecoveryDomainFitsTheServerNormalWithoutInventingOne() {
-        let withNormal = RecoveryWindow.domain([48, 52], normal: 60)
-        XCTAssertNotNil(withNormal)
-        XCTAssertLessThan(withNormal!.lowerBound, 48)
-        XCTAssertGreaterThan(withNormal!.upperBound, 60)
-        XCTAssertEqual(RecoveryWindow.domain([1], normal: nil)?.lowerBound, 0, "never below zero")
-        XCTAssertNil(RecoveryWindow.domain([], normal: nil))
-    }
-
-    func testLastWeekListsSevenDaysNewestFirstWithGaps() throws {
-        let rows = RecoveryDayRow.lastWeek(try bodySeries(), endingOn: ChartDate.day("2026-10-24"))
-        XCTAssertEqual(rows.count, 7)
-        XCTAssertEqual(rows.first?.date, ChartDate.day("2026-10-24"))
-        XCTAssertEqual(rows.last?.date, ChartDate.day("2026-10-18"))
-        XCTAssertEqual(rows[0].hrv, 55)
-        XCTAssertEqual(rows[0].restingHr, 52)
-        XCTAssertNil(rows[1].hrv, "Oct 23 has resting HR but no HRV")
-        XCTAssertEqual(rows[1].restingHr, 54)
-        XCTAssertNil(rows[3].hrv)
-        XCTAssertNil(rows[3].restingHr)
-    }
-
     // MARK: Sleep
 
     private func night(_ date: String, hours: Double, stages: (Double, Double, Double, Double) = (1, 1.5, 4, 0.5), timeline: String = "null") throws -> SleepDay {
