@@ -60,6 +60,14 @@ protocol ReadAPI {
     func history(days: Int, on day: LocalDay, etag: String?) async throws -> Fetch<ReadinessHistoryResponse>
 }
 
+/// Planned sessions on the Train tab.
+protocol PlanAPI {
+    func plans(from: String, to: String) async throws -> [PlannedSessionDTO]
+    func createPlan(_ plan: NewPlan) async throws -> PlannedSessionDTO
+    func updatePlan(id: String, _ patch: PlanPatch) async throws -> PlannedSessionDTO
+    func deletePlan(id: String) async throws
+}
+
 /// Thin async client for the Readiness Coach API. All `/v1` routes require a
 /// bearer token; the deterministic decision is owned by the backend.
 struct APIClient {
@@ -242,6 +250,50 @@ struct APIClient {
         }
     }
 
+    // MARK: Planned sessions
+
+    func plans(from: String, to: String) async throws -> [PlannedSessionDTO] {
+        let (data, _) = try await withTransportRetry {
+            try await requestData(
+                path: "v1/plans", method: "GET",
+                query: [URLQueryItem(name: "from", value: from), URLQueryItem(name: "to", value: to)],
+                body: Optional<SyncPayload>.none, timeout: Self.readTimeout
+            )
+        }
+        let response: PlansResponse = try decode(data)
+        return response.data
+    }
+
+    func createPlan(_ plan: NewPlan) async throws -> PlannedSessionDTO {
+        try await send("v1/plans", method: "POST", body: plan)
+    }
+
+    func updatePlan(id: String, _ patch: PlanPatch) async throws -> PlannedSessionDTO {
+        let segment = try Self.pathSegment(id)
+        return try await send("v1/plans/\(segment)", method: "PATCH", body: patch)
+    }
+
+    func deletePlan(id: String) async throws {
+        let segment = try Self.pathSegment(id)
+        _ = try await requestData(
+            path: "v1/plans/\(segment)", method: "DELETE", query: [], body: Optional<SyncPayload>.none
+        )
+    }
+
+    /// Server ids are cuids. An id with anything outside the URL-safe set is
+    /// refused, so it can't add path segments. The URL is not escaped here,
+    /// because `appendingPathComponent` escapes it again.
+    static func pathSegment(_ id: String) throws -> String {
+        guard !id.isEmpty, id != ".", id != "..",
+              id.unicodeScalars.allSatisfy(Self.idCharacters.contains)
+        else { throw APIError.invalidURL }
+        return id
+    }
+
+    private static let idCharacters = CharacterSet(
+        charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~"
+    )
+
     /// Deletes the user and all associated health data (GDPR-style erase).
     func deleteAccount() async throws {
         _ = try await requestData(path: "v1/user", method: "DELETE", query: [], body: Optional<SyncPayload>.none)
@@ -407,6 +459,7 @@ struct APIClient {
 }
 
 extension APIClient: ReadAPI {}
+extension APIClient: PlanAPI {}
 
 extension Notification.Name {
     /// Posted when an authenticated /v1 call returns 401 (session expired/invalid),

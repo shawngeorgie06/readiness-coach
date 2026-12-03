@@ -292,3 +292,67 @@ struct AuthResponse: Codable {
     let sessionToken: String
     let userId: String
 }
+
+// MARK: - Planned sessions
+
+enum PlanEffort: String, Codable, CaseIterable {
+    case easy
+    case hard
+
+    var title: String { self == .hard ? "Hard" : "Easy" }
+}
+
+/// A session the user planned on the Train tab. `movedFrom` is the day it was
+/// planned for before a move; `kept` records choosing to keep a hard session
+/// on a low-readiness day.
+struct PlannedSessionDTO: Codable, Identifiable, Equatable {
+    let id: String
+    var date: String
+    var title: String
+    var minutes: Int
+    var effort: PlanEffort
+    var movedFrom: String?
+    var kept: Bool
+}
+
+struct PlansResponse: Codable {
+    let data: [PlannedSessionDTO]
+}
+
+struct NewPlan: Codable, Equatable {
+    let date: String
+    let title: String
+    let minutes: Int
+    let effort: PlanEffort
+}
+
+/// A partial update. Only the fields set are sent; `clearMovedFrom` sends an
+/// explicit null so an undo can drop the move.
+struct PlanPatch: Encodable, Equatable {
+    var date: String?
+    var movedFrom: String?
+    var clearMovedFrom = false
+    var kept: Bool?
+
+    private enum CodingKeys: String, CodingKey { case date, movedFrom, kept }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(date, forKey: .date)
+        if clearMovedFrom {
+            try container.encodeNil(forKey: .movedFrom)
+        } else {
+            try container.encodeIfPresent(movedFrom, forKey: .movedFrom)
+        }
+        try container.encodeIfPresent(kept, forKey: .kept)
+    }
+
+    /// The plan with this patch applied, for showing a change before the server confirms it.
+    func applied(to plan: PlannedSessionDTO) -> PlannedSessionDTO {
+        var next = plan
+        if let date { next.date = date }
+        if clearMovedFrom { next.movedFrom = nil } else if let movedFrom { next.movedFrom = movedFrom }
+        if let kept { next.kept = kept }
+        return next
+    }
+}

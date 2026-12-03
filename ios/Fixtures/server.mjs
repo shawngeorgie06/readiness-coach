@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 const PORT = Number(process.env.FIXTURE_PORT ?? 8787);
 const SCENARIO = process.env.FIXTURE_SCENARIO ?? "normal";
 const LATENCY_MS = Number(process.env.FIXTURE_LATENCY_MS ?? 0);
+const PLAN_SEED = process.env.FIXTURE_PLAN ?? "none";
 const SCENARIOS = ["normal", "empty", "error", "lowconf", "calibrating", "pending"];
 if (!SCENARIOS.includes(SCENARIO)) {
   console.error(`Unknown FIXTURE_SCENARIO "${SCENARIO}". Use one of: ${SCENARIOS.join(", ")}`);
@@ -238,6 +239,72 @@ function historyPayload(date, days) {
   };
 }
 
+// --- planned sessions (in memory) ------------------------------------------
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const plans = new Map();
+let nextPlan = 1;
+
+function addPlan(fields) {
+  const plan = { id: `plan-${nextPlan++}`, movedFrom: null, kept: false, ...fields };
+  plans.set(plan.id, plan);
+  return plan;
+}
+
+// FIXTURE_PLAN=hard seeds a hard session today; =easy an easy one.
+if (PLAN_SEED === "hard") addPlan({ date: localToday(), title: "Intervals", minutes: 50, effort: "hard" });
+if (PLAN_SEED === "easy") addPlan({ date: localToday(), title: "Easy run", minutes: 35, effort: "easy" });
+
+function validPlanFields(p, partial) {
+  const out = {};
+  const has = (k) => Object.prototype.hasOwnProperty.call(p, k);
+  if (has("date") || !partial) { if (!DAY.test(p.date ?? "")) return null; out.date = p.date; }
+  if (has("title") || !partial) {
+    const t = typeof p.title === "string" ? p.title.trim() : "";
+    if (t.length < 1 || t.length > 60) return null;
+    out.title = t;
+  }
+  if (has("minutes") || !partial) {
+    if (!Number.isInteger(p.minutes) || p.minutes < 5 || p.minutes > 600) return null;
+    out.minutes = p.minutes;
+  }
+  if (has("effort") || !partial) { if (!["easy", "hard"].includes(p.effort)) return null; out.effort = p.effort; }
+  if (partial && has("movedFrom")) { if (p.movedFrom !== null && !DAY.test(p.movedFrom)) return null; out.movedFrom = p.movedFrom; }
+  if (partial && has("kept")) { if (typeof p.kept !== "boolean") return null; out.kept = p.kept; }
+  return out;
+}
+
+function handlePlans(req, res, path, q, body) {
+  const id = path.slice("/v1/plans/".length);
+  let payload = {};
+  try { payload = body ? JSON.parse(body) : {}; } catch { return send(req, res, 400, { error: "invalid_plan" }); }
+  if (req.method === "GET" && path === "/v1/plans") {
+    const from = q.get("from"), to = q.get("to");
+    if (!DAY.test(from ?? "") || !DAY.test(to ?? "") || from > to) return send(req, res, 400, { error: "invalid_range" });
+    const data = [...plans.values()].filter((p) => p.date >= from && p.date <= to)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    return send(req, res, 200, { data });
+  }
+  if (req.method === "POST" && path === "/v1/plans") {
+    const fields = validPlanFields(payload, false);
+    return fields ? send(req, res, 201, addPlan(fields)) : send(req, res, 400, { error: "invalid_plan" });
+  }
+  if (!path.startsWith("/v1/plans/") || !plans.has(id)) return send(req, res, 404, { error: "plan_not_found" });
+  if (req.method === "PATCH") {
+    const fields = validPlanFields(payload, true);
+    if (!fields || Object.keys(fields).length === 0) return send(req, res, 400, { error: "invalid_plan" });
+    const plan = { ...plans.get(id), ...fields };
+    plans.set(id, plan);
+    return send(req, res, 200, plan);
+  }
+  if (req.method === "DELETE") {
+    plans.delete(id);
+    res.writeHead(204);
+    return res.end();
+  }
+  return send(req, res, 404, { error: "not_found" });
+}
+
 // --- server ----------------------------------------------------------------
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -270,7 +337,7 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://fixture");
   const path = url.pathname;
   const q = url.searchParams;
-  const body = req.method === "POST" || req.method === "DELETE" ? await readBody(req) : "";
+  const body = ["POST", "PATCH", "DELETE"].includes(req.method) ? await readBody(req) : "";
   if (LATENCY_MS > 0) await delay(LATENCY_MS);
 
   if (path === "/health") return send(req, res, 200, { ok: true });
@@ -285,6 +352,8 @@ const server = createServer(async (req, res) => {
     return Number.isInteger(n) && n >= 1 && n <= 90 ? n : fallback;
   };
   const empty = SCENARIO === "empty";
+
+  if (path === "/v1/plans" || path.startsWith("/v1/plans/")) return handlePlans(req, res, path, q, body);
 
   if (req.method === "GET") {
     switch (path) {

@@ -1,286 +1,375 @@
 import SwiftUI
-import Charts
 
-/// Train tab: the Load pillar score with this week's strain against the week
-/// before, seven daily strain bars, and workouts grouped by day.
+/// Train in Poster style (docs/design/poster/train.html): today's planned
+/// session against today's readiness, four weeks of minutes by effort, and
+/// the next six days. A hard session on a day that isn't Push can move to a
+/// later day; the chart moves the bar. Plans are the user's own; the screen
+/// reads today's score and never forecasts one.
 struct TrainView: View {
     @Environment(AppStore.self) private var store
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var filterIndex = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var book = PlanBook()
     @State private var selectedWorkout: WorkoutDTO?
     @State private var refreshCount = 0
     @State private var derived = Derived<TrainStamp, TrainSeries>()
+    @State private var coachRequest: CoachRequest?
+    @State private var showHistoryAfterCoach = false
+    @State private var refreshAfterCoach = false
+    @State private var showHistory = false
+    @State private var showPlanForm = false
+    /// 0 with the session on today, 1 on the day it moved to.
+    @State private var move: Double = 0
+    /// The session the user last moved or kept; the card stays on it.
+    @State private var focusID: String?
+    @Namespace private var coachZoom
 
-    private static let filters = ["All", "Run", "Strength", "Recovery"]
-
+    /// Readiness on the chart reaches back as far as its bars.
+    private static let historyDays = 30
     private var resource: Resource<TrainResponse> { store.train }
-    private var filter: String { Self.filters[min(max(filterIndex, 0), Self.filters.count - 1)] }
+    private var today: String { store.currentDay.date }
 
     /// True once real content (or an empty/error state) replaces the skeleton.
     private var perfContentReady: Bool { resource.value != nil || resource.error != nil }
 
-    /// Week totals, daily bars and day groups, rebuilt only when the resource,
-    /// the zone or the day changes.
+    private var plansReady: Bool { book.loadedRange != nil || store.planAccount == nil }
+    /// Plans never loaded and the last try failed: nothing to show for them.
+    private var plansFailed: Bool { !plansReady && book.loadFailed }
+
+    private var state: TrainPlanState {
+        TrainPlanState.of(plans: book.plans, today: today, decision: todayScore?.decision, prefer: focusID)
+    }
+
+    /// The session that moved off today, while the card shows it.
+    private static func movedID(_ state: TrainPlanState) -> String? {
+        state.kind == .moved ? state.plan?.id : nil
+    }
+
+    /// Today's score, only when it is for today.
+    private var todayScore: TodayDTO? {
+        store.today.value.flatMap { $0.date == today ? $0 : nil }
+    }
+
+    private static func stateKey(_ state: TrainPlanState) -> String {
+        "\(state.kind)-\(state.plan?.id ?? "")-\(state.plan?.date ?? "")"
+    }
+
+    /// Week totals and day groups, rebuilt only when the resource, the zone
+    /// or the day changes.
     private func series(_ response: TrainResponse) -> TrainSeries {
         let zone = TimeZone.current
-        let day = store.currentDay.date
-        return derived.get(TrainStamp(fetchedAt: resource.fetchedAt, timeZone: zone, day: day)) {
+        return derived.get(TrainStamp(fetchedAt: resource.fetchedAt, timeZone: zone, day: today)) {
             var calendar = Calendar.current
             calendar.timeZone = zone
-            return TrainSeries(response.data, now: ChartDate.day(day, timeZone: zone), calendar: calendar)
+            return TrainSeries(response.data, now: ChartDate.day(today, timeZone: zone), calendar: calendar)
         }
     }
 
     var body: some View {
-        let loaded = resource.value.map(series)
+        let state = state
+        let key = Self.stateKey(state)
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Space.section) {
-                    PosterPageTitle("Train")
-                    PillarHead(
-                        model: PillarHeadModel(
-                            pillar: .load,
-                            today: store.today.value,
-                            currentDay: store.currentDay.date,
-                            detail: loaded.map(headDetail)
-                        ),
-                        isLoading: store.today.value == nil && store.today.error == nil
-                    )
-                    ResourceNotice(resource: store.today, noun: "your score", currentDay: store.currentDay.date, errorsOnly: true) {
-                        Task { await store.refresh(.today, force: true) }
-                    }
-                    ResourceNotice(resource: resource, noun: "training data", currentDay: store.currentDay.date) {
-                        Task { await refresh() }
-                    }
-                    if let series = loaded, !series.sorted.isEmpty {
-                        week(series)
-                        compared
-                        workouts(series)
-                    } else if resource.value == nil, resource.error == nil {
-                        PillarSkeleton(name: "training", heroHeight: 140)
-                    } else {
-                        compared
-                        if resource.value != nil {
-                            PillarEmptyState(
-                                title: "No workouts in the last four weeks",
-                                message: "Workouts appear after you record them on your Watch or iPhone and Today syncs Health.",
-                                systemImage: "figure.run"
-                            )
-                        }
-                    }
+                VStack(alignment: .leading, spacing: 0) {
+                    topRow
+                    content(state: state, key: key).padding(.top, 14)
                 }
                 .padding(.horizontal, Space.margin)
-                .padding(.top, 8)
                 .padding(.bottom, 24)
+                // Heights settle with the swap; each part brings its own fade.
+                .animation(reduceMotion ? PosterMotion.fade : PosterMotion.snap(0.26), value: key)
             }
-            .pillarScreen(day: store.currentDay.date)
+            .refreshable { await refreshAll() }
+            .scrollContentBackground(.hidden)
+            .background(Poster.paper.ignoresSafeArea())
+            .environment(\.inkTones, .poster)
+            .toolbar(.hidden, for: .navigationBar)
             .sensoryFeedback(.success, trigger: refreshCount)
+            .sensoryFeedback(.impact(weight: .medium), trigger: state.kind)
+            .navigationDestination(isPresented: $showHistory) { TrendsView() }
             .sheet(item: $selectedWorkout) { WorkoutDetailSheet(workout: $0) }
+            .sheet(isPresented: $showPlanForm) {
+                TrainPlanForm(today: today) { plan in await book.create(plan) }
+                    .presentationDetents([.medium, .large])
+            }
+            .sheet(item: $coachRequest, onDismiss: {
+                // Presenting while a sheet is still dismissing silently fails,
+                // so history waits for the dismissal to finish.
+                if showHistoryAfterCoach {
+                    showHistoryAfterCoach = false
+                    showHistory = true
+                }
+                if refreshAfterCoach {
+                    refreshAfterCoach = false
+                    Task { await refreshAll() }
+                }
+            }) { request in
+                CoachView(
+                    today: request.today, focus: request.focus, autoAsk: request.autoAsk,
+                    onShowHistory: {
+                        showHistoryAfterCoach = true
+                        coachRequest = nil
+                    },
+                    onRefreshToday: {
+                        refreshAfterCoach = true
+                        coachRequest = nil
+                    }
+                )
+                .modifier(CoachZoomDestination(
+                    id: request.focus, namespace: coachZoom,
+                    enabled: request.fromNumber && !reduceMotion
+                ))
+            }
             .task(id: store.taskID(.train)) { await store.refresh(.train) }
-            .onAppear { if perfContentReady { PerfSignpost.endTabSwitchIfNeeded(tab: "train") } }
+            .task(id: store.taskID(.today)) { await store.refresh(.today) }
+            .task(id: store.taskID(.history(days: Self.historyDays))) { await store.refresh(.history(days: Self.historyDays)) }
+            .task(id: PlanTaskID(account: store.planAccount?.id, day: today)) { await loadPlans() }
+            .onAppear {
+                move = Self.movedID(state) == nil ? 0 : 1
+                if perfContentReady { PerfSignpost.endTabSwitchIfNeeded(tab: "train") }
+            }
+            .onChange(of: Self.movedID(state)) { old, new in
+                let target: Double = new == nil ? 0 : 1
+                if reduceMotion {
+                    move = target
+                } else if old != nil, new != nil {
+                    // Another session moved: start its move from today.
+                    move = 0
+                    Task { @MainActor in
+                        withAnimation(.linear(duration: TrainMotion.moveDuration)) { move = 1 }
+                    }
+                } else {
+                    withAnimation(.linear(duration: TrainMotion.moveDuration)) { move = target }
+                }
+            }
             .onChange(of: perfContentReady) { _, ready in
                 if ready { PerfSignpost.endTabSwitchIfNeeded(tab: "train") }
             }
-            .refreshable { await refresh() }
         }
     }
 
-    private func refresh() async {
-        if await store.refresh(.train, force: true) { refreshCount += 1 }
+    private struct PlanTaskID: Equatable {
+        let account: PlanAccount.ID?
+        let day: String
     }
 
-    private func headDetail(_ series: TrainSeries) -> String {
-        "\(pillarNumber(series.weekStrain)) strain in the last 7 days · \(pillarNumber(series.priorWeekStrain)) the 7 before"
+    // MARK: Data
+
+    private func loadPlans() async {
+        let account = store.planAccount
+        book.use(account?.api, identity: account?.id)
+        await book.load(from: TrainDays.add(-TrainChart.pastDays, to: today), to: TrainDays.add(TrainPlanState.horizon, to: today))
     }
 
-    // MARK: Week
+    /// Plans, workouts, today's score and history together, so a pull never
+    /// pairs a new score with old plans.
+    private func refreshAll() async {
+        async let score = store.refresh(.today, force: true)
+        async let history = store.refresh(.history(days: Self.historyDays), force: true)
+        async let plans: Void = loadPlans()
+        let train = await store.refresh(.train, force: true)
+        let (scored, historied, _) = await (score, history, plans)
+        if train, scored, historied, book.error == nil { refreshCount += 1 }
+    }
 
-    private func week(_ series: TrainSeries) -> some View {
-        OpenSection("Last 7 days") {
-            if typeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(series.days.reversed()) { day in
-                        Hairline()
-                        Text(dayLine(day))
-                            .font(.subheadline)
-                            .foregroundStyle(day.isRest ? Palette.textSecondary : Palette.textPrimary)
-                            .frame(maxWidth: .infinity, minHeight: Space.target, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            } else {
-                weekChart(series.days)
-            }
-            Text(weekSummary(series))
-                .font(.footnote)
-                .foregroundStyle(Palette.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            AboutDisclosure(explain: .strain)
+    private func openCoach(_ question: String?, fromNumber: Bool) {
+        guard let score = todayScore else { return }
+        coachRequest = CoachRequest(today: score, focus: .pillar(.load), autoAsk: question, fromNumber: fromNumber)
+    }
+
+    // MARK: Sections
+
+    private var topRow: some View {
+        HStack {
+            PosterLabel(Date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+            Spacer(minLength: 8)
+            PosterLabel("Train").accessibilityAddTraits(.isHeader)
         }
+        .frame(minHeight: Space.target)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
-
-    private func weekChart(_ days: [TrainDay]) -> some View {
-        let peak = days.map(\.strain).max() ?? 0
-        let stub = max(peak * 0.04, 0.2)
-        return Chart(days) { day in
-            BarMark(
-                x: .value("Day", day.date, unit: .day),
-                y: .value("Strain", day.isRest ? stub : day.strain),
-                width: .ratio(0.55)
-            )
-            .foregroundStyle(day.isRest ? Palette.track : Palette.load)
-            .cornerRadius(3)
-            .annotation(position: .top, spacing: 4) {
-                Text(day.isRest ? "Rest" : pillarNumber(day.strain))
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(day.isRest ? Palette.textTertiary : Palette.textSecondary)
-            }
-        }
-        .chartYAxis(.hidden)
-        .chartYScale(domain: 0...max(peak * 1.2, 1))
-        .chartXAxis {
-            AxisMarks(values: days.map(\.date)) { _ in
-                AxisValueLabel(format: .dateTime.weekday(.abbreviated), centered: true)
-                    .font(.caption2)
-                    .foregroundStyle(Palette.textSecondary)
-            }
-        }
-        .frame(height: 150)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Daily strain, last 7 days")
-        .accessibilityChartDescriptor(TrainWeekDescriptor(days: days, line: dayLine))
-    }
-
-    private func dayLine(_ day: TrainDay) -> String {
-        let date = day.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
-        guard !day.isRest else { return "\(date): rest day" }
-        let sessions = "\(day.sessions) session\(day.sessions == 1 ? "" : "s")"
-        return "\(date): \(pillarNumber(day.strain)) strain, \(DurationFormat.short(day.minutes / 60)), \(sessions)"
-    }
-
-    private func weekSummary(_ series: TrainSeries) -> String {
-        let count = series.week.count
-        var parts = ["\(count) session\(count == 1 ? "" : "s")", DurationFormat.short(series.weekMinutes / 60)]
-        if let hardest = series.weekHardest {
-            parts.append("hardest \(WorkoutSport.title(forKey: hardest.sport)), \(pillarNumber(hardest.strain))")
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    // MARK: Compared with normal
 
     @ViewBuilder
-    private var compared: some View {
-        if let today = store.today.value {
-            OpenSection("Compared with normal") {
-                if let row = MetricComparison.all(from: today.baselines)?.first(where: { $0.metric == .load7d }), row.today != nil {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(TrainLoadCopy.dailyAverageNote(scoreDate: today.date))
-                            .font(.footnote)
-                            .foregroundStyle(Palette.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        ComparisonRow(comparison: row, showsRule: false)
-                    }
-                } else {
-                    Text(today.baselines == nil ? "Your normals aren't available from the server yet." : "No 7-day load yet.")
-                        .font(.subheadline)
-                        .foregroundStyle(Palette.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+    private func content(state: TrainPlanState, key: String) -> some View {
+        let score = todayScore
+        let series = resource.value.map(series)
+        if plansReady {
+            TrainPosterHead(
+                headline: TrainPosterModel.headline(state),
+                stateKey: key,
+                score: score?.readiness,
+                openCoach: score.map { _ in { openCoach(nil, fromNumber: true) } }
+            )
+            .modifier(CoachZoomSource(id: .pillar(.load), namespace: coachZoom, enabled: !reduceMotion))
+
+            swapping(key, stagger: 0.06) {
+                Text(TrainPosterModel.lede(state, today: score))
+                    .font(PosterFont.text(16, .medium))
+                    .foregroundStyle(Poster.ink)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .padding(.top, 18)
+        } else if !plansFailed {
+            TrainHeadSkeleton()
         }
-    }
 
-    // MARK: Workouts
+        if hasNotices { notices.padding(.top, plansFailed ? 0 : 16) }
 
-    private func workouts(_ series: TrainSeries) -> some View {
-        let groups = filter == "All"
-            ? series.groups
-            : WorkoutDayGroup.filter(series.groups) { WorkoutSport.filterCategory(forKey: $0.sport) == filter }
-        return PillarSection(
-            title: "Workouts",
-            control: {
-                PillarPicker(
-                    name: "Filter",
-                    options: Self.filters.map { SegmentOption($0, spoken: $0 == "All" ? "All workouts" : $0) },
-                    selection: $filterIndex
+        if plansReady {
+            TrainChartBlock(
+                chart: TrainChart(
+                    today: today, workouts: resource.value?.data ?? [],
+                    history: store.history[Self.historyDays]?.value?.data ?? [],
+                    todayReadiness: score?.readiness, plans: book.plans, state: state
+                ),
+                chip: state.plan.flatMap { state.kind == .moved ? TrainPosterModel.moveChip($0) : nil },
+                move: move,
+                isLoading: resource.value == nil && resource.error == nil,
+                stateKey: key
+            )
+            .padding(.top, 18)
+
+            swapping(key, stagger: 0.18) {
+                planCard(state, score: score)
+            }
+            .padding(.top, 18)
+
+            let others = TrainPosterModel.otherToday(book.plans, today: today, state: state)
+            if !others.isEmpty {
+                TrainOtherToday(
+                    plans: others,
+                    decision: score?.decision,
+                    busy: book.pending,
+                    moveTarget: { TrainPlanState.moveTarget(for: $0, plans: book.plans, today: today) },
+                    onMove: { plan, to in
+                        focusID = plan.id
+                        Task { await book.move(plan, from: today, to: to) }
+                    },
+                    onKeep: { plan in
+                        focusID = plan.id
+                        Task { await book.keep(plan) }
+                    },
+                    onRemove: { plan in Task { await book.remove(plan) } }
+                )
+                .padding(.top, 22)
+            }
+
+            swapping(key, stagger: 0.22) {
+                TrainComingUp(
+                    plans: TrainPosterModel.comingUp(book.plans, today: today),
+                    today: today,
+                    busy: book.pending,
+                    onMoveBack: { plan in
+                        focusID = plan.id
+                        Task { await book.undoMove(plan) }
+                    },
+                    onRemove: { plan in Task { await book.remove(plan) } },
+                    onPlan: { showPlanForm = true }
                 )
             }
-        ) {
-            if groups.isEmpty {
-                Text("No \(filter.lowercased()) workouts in the last four weeks.")
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.textSecondary)
+            .padding(.top, 26)
+        }
+
+        // Workouts don't depend on plans, so they show whatever plans are doing.
+        if let series {
+            TrainWeekStats(series: series).padding(.top, 26)
+            if series.groups.isEmpty {
+                Text("No workouts in the last four weeks. They appear after your Watch or iPhone records them and Today syncs Health.")
+                    .font(PosterFont.text(15, .medium))
+                    .foregroundStyle(Poster.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 18)
             } else {
-                VStack(alignment: .leading, spacing: 20) {
-                    ForEach(groups) { group in
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(group.title)
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(Palette.textSecondary)
-                                .padding(.bottom, 6)
-                                .accessibilityAddTraits(.isHeader)
-                            ForEach(group.workouts) { workout in
-                                Hairline()
-                                row(workout)
-                            }
-                        }
-                    }
-                }
+                Text("Workouts.".uppercased())
+                    .font(PosterFont.display(40, relativeTo: .largeTitle))
+                    .foregroundStyle(Poster.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.top, 28)
+                TrainWorkoutList(groups: series.groups) { selectedWorkout = $0 }
+                    .padding(.top, 14)
             }
         }
     }
 
-    private func row(_ workout: WorkoutDTO) -> some View {
-        Button {
-            selectedWorkout = workout
-        } label: {
-            HStack(spacing: 12) {
-                SportBadge(sport: workout.sport, size: 36)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(WorkoutSport.title(forKey: workout.sport))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Palette.textPrimary)
-                        .multilineTextAlignment(.leading)
-                    Text(rowSubtitle(workout))
-                        .font(.footnote.monospacedDigit())
-                        .foregroundStyle(Palette.textSecondary)
-                        .multilineTextAlignment(.leading)
-                    if typeSize.isAccessibilitySize {
-                        Text("\(pillarNumber(workout.strain)) strain")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(Palette.textPrimary)
-                    }
-                }
-                Spacer(minLength: 8)
-                if !typeSize.isAccessibilitySize {
-                    VStack(alignment: .trailing, spacing: 0) {
-                        Text(pillarNumber(workout.strain))
-                            .font(Typeface.numeral(24))
-                            .foregroundStyle(Palette.textPrimary)
-                        Text("strain")
-                            .font(.caption2)
-                            .foregroundStyle(Palette.textTertiary)
-                    }
-                }
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Palette.textTertiary)
-                    .accessibilityHidden(true)
-            }
-            .padding(.vertical, 10)
-            .frame(minHeight: 56)
-            .contentShape(Rectangle())
+    /// Swaps its content when the plan state changes: the old fades out
+    /// quickly, the new fades in `stagger` after, so the parts arrive in turn.
+    private func swapping<Content: View>(_ key: String, stagger: Double, @ViewBuilder content: () -> Content) -> some View {
+        ZStack(alignment: .topLeading) {
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .id(key)
+                .transition(.asymmetric(
+                    insertion: .opacity.animation(.easeOut(duration: 0.2).delay(reduceMotion ? 0 : 0.11 + stagger)),
+                    removal: .opacity.animation(.easeOut(duration: 0.11))
+                ))
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(rowAccessibility(workout))
-        .accessibilityHint("Opens workout details")
-        .accessibilityAddTraits(.isButton)
     }
 
-    private func rowSubtitle(_ workout: WorkoutDTO) -> String {
+    private func planCard(_ state: TrainPlanState, score: TodayDTO?) -> some View {
+        let plan = state.plan
+        return TrainPlanCard(
+            state: state,
+            today: score,
+            busy: plan.map { book.pending.contains($0.id) } ?? false,
+            onMove: {
+                guard let plan else { return }
+                switch state {
+                case let .suggest(_, to), let .kept(_, to):
+                    focusID = plan.id
+                    Task { await book.move(plan, from: today, to: to) }
+                default: break
+                }
+            },
+            onKeep: {
+                guard let plan else { return }
+                focusID = plan.id
+                Task { await book.keep(plan) }
+            },
+            onUndo: {
+                guard let plan else { return }
+                focusID = plan.id
+                Task { await book.undoMove(plan) }
+            },
+            onRemove: { if let plan { Task { await book.remove(plan) } } },
+            onPlan: { showPlanForm = true },
+            onCoach: score.flatMap { score in
+                TrainPosterModel.coachQuestion(state, today: score).map { question in
+                    { openCoach(question, fromNumber: false) }
+                }
+            }
+        )
+    }
+
+    /// Empty notices still take the stack's spacing, so they are left out.
+    private var hasNotices: Bool {
+        ResourceNoticeState.of(store.today, currentDay: today, errorsOnly: true) != nil
+            || ResourceNoticeState.of(resource, currentDay: today, errorsOnly: false) != nil
+            || book.error != nil || plansFailed
+    }
+
+    @ViewBuilder
+    private var notices: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if book.error != nil || plansFailed {
+                TrainPlanNotice(
+                    retry: { Task { await loadPlans() } },
+                    dismiss: plansReady ? { book.clearError() } : nil
+                )
+            }
+            ResourceNotice(resource: store.today, noun: "your score", currentDay: today, errorsOnly: true) {
+                Task { await store.refresh(.today, force: true) }
+            }
+            ResourceNotice(resource: resource, noun: "training data", currentDay: today) {
+                Task { await store.refresh(.train, force: true) }
+            }
+        }
+    }
+
+    // MARK: Rows
+
+    static func rowSubtitle(_ workout: WorkoutDTO) -> String {
         var parts: [String] = []
         if let start = PillarTime.parse(workout.startAt) {
             parts.append(start.formatted(date: .omitted, time: .shortened))
@@ -290,7 +379,7 @@ struct TrainView: View {
         return parts.joined(separator: " · ")
     }
 
-    private func rowAccessibility(_ workout: WorkoutDTO) -> String {
+    static func rowAccessibility(_ workout: WorkoutDTO) -> String {
         var parts = [WorkoutSport.title(forKey: workout.sport)]
         if let start = PillarTime.parse(workout.startAt) {
             parts.append(start.formatted(.dateTime.weekday(.wide).month(.wide).day().hour().minute()))
@@ -299,34 +388,6 @@ struct TrainView: View {
         if let hr = workout.avgHrBpm { parts.append("average heart rate \(Int(hr.rounded())) beats per minute") }
         parts.append("strain \(pillarNumber(workout.strain)) of 21")
         return parts.joined(separator: ", ")
-    }
-}
-
-/// VoiceOver audio-graph description of the week bars: each day by name.
-private struct TrainWeekDescriptor: AXChartDescriptorRepresentable {
-    let days: [TrainDay]
-    let line: (TrainDay) -> String
-
-    func makeChartDescriptor() -> AXChartDescriptor {
-        let names = days.map { $0.date.formatted(.dateTime.weekday(.wide)) }
-        let peak = days.map(\.strain).max() ?? 0
-        let x = AXCategoricalDataAxisDescriptor(title: "Day", categoryOrder: names)
-        let y = AXNumericDataAxisDescriptor(
-            title: "Strain",
-            range: 0...max(peak, 1),
-            gridlinePositions: []
-        ) { pillarNumber($0) }
-        let points = zip(days, names).map { day, name in
-            AXDataPoint(x: name, y: day.strain, label: line(day))
-        }
-        return AXChartDescriptor(
-            title: "Daily strain, last 7 days",
-            summary: nil,
-            xAxis: x,
-            yAxis: y,
-            additionalAxes: [],
-            series: [AXDataSeriesDescriptor(name: "Strain", isContinuous: false, dataPoints: points)]
-        )
     }
 }
 
@@ -344,13 +405,8 @@ struct TrainSeries {
     let sorted: [WorkoutDTO]
     /// Workouts in the seven calendar days ending on `now`'s day.
     let week: [WorkoutDTO]
-    let weekStrain: Double
     let weekMinutes: Double
     let weekHardest: WorkoutDTO?
-    /// Total strain in the seven calendar days before `week`.
-    let priorWeekStrain: Double
-    /// Seven days, oldest first; days without workouts are rest days.
-    let days: [TrainDay]
     let groups: [WorkoutDayGroup]
 
     init(_ workouts: [WorkoutDTO], now: Date = Date(), calendar: Calendar = .current) {
@@ -361,7 +417,6 @@ struct TrainSeries {
 
         let today = calendar.startOfDay(for: now)
         let weekStart = calendar.date(byAdding: .day, value: -6, to: today) ?? today
-        let priorStart = calendar.date(byAdding: .day, value: -13, to: today) ?? today
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? now
 
         func within(_ start: Date?, _ from: Date, _ to: Date) -> Bool {
@@ -370,26 +425,8 @@ struct TrainSeries {
         }
 
         week = sorted.filter { within(PillarTime.parse($0.startAt), weekStart, tomorrow) }
-        weekStrain = week.reduce(0) { $0 + $1.strain }
         weekMinutes = week.reduce(0) { $0 + $1.durationMin }
         weekHardest = week.max { $0.strain < $1.strain }
-        priorWeekStrain = sorted
-            .filter { within(PillarTime.parse($0.startAt), priorStart, weekStart) }
-            .reduce(0) { $0 + $1.strain }
-
-        let weekByDay = Dictionary(grouping: week) { workout in
-            PillarTime.parse(workout.startAt).map { calendar.startOfDay(for: $0) } ?? today
-        }
-        days = (0..<7).compactMap { offset in
-            guard let day = calendar.date(byAdding: .day, value: offset, to: weekStart) else { return nil }
-            let sessions = weekByDay[day] ?? []
-            return TrainDay(
-                date: day,
-                strain: sessions.reduce(0) { $0 + $1.strain },
-                minutes: sessions.reduce(0) { $0 + $1.durationMin },
-                sessions: sessions.count
-            )
-        }
         groups = WorkoutDayGroup.groups(sorted, now: now, calendar: calendar)
     }
 }

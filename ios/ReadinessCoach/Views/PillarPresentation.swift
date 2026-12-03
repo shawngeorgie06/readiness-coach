@@ -57,36 +57,6 @@ struct HypnogramSegment: Equatable {
 
 // MARK: - Train
 
-/// One day of the Train week bars. A day with no sessions is a rest day.
-struct TrainDay: Identifiable, Equatable {
-    let date: Date
-    let strain: Double
-    let minutes: Double
-    let sessions: Int
-    var id: Date { date }
-    var isRest: Bool { sessions == 0 }
-}
-
-/// Train's "Compared with normal" row is the server's scoring average: strain
-/// of workouts ending in the 7 UTC days before 00:00 UTC on the score date,
-/// over 7, against the 28-day window ending at that cutoff. The head and
-/// chart use local days, so the caption states the UTC window.
-enum TrainLoadCopy {
-    static func dailyAverageNote(scoreDate: String) -> String {
-        let utc = TimeZone(secondsFromGMT: 0)!
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = utc
-        guard let cutoff = ChartDate.parse(scoreDate, timeZone: utc),
-              let first = calendar.date(byAdding: .day, value: -7, to: cutoff)
-        else {
-            return "Scoring average: strain from workouts ending in the 7 days before 00:00 UTC on the score date, divided by 7 days. Compared with the daily average of the 28-day window ending at the same cutoff. The chart above uses local dates."
-        }
-        var style = Date.FormatStyle.dateTime.month(.abbreviated).day()
-        style.timeZone = utc
-        return "Scoring average: strain from workouts ending \(first.formatted(style)), 00:00 UTC through \(cutoff.formatted(style)), 00:00 UTC (cutoff excluded), divided by 7 days. Compared with the daily average of the 28-day window ending at the same cutoff. The chart above uses local dates."
-    }
-}
-
 /// Workouts under one day label, newest first.
 struct WorkoutDayGroup: Identifiable {
     /// Local start of day; nil for workouts whose start time didn't parse.

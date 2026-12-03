@@ -9,6 +9,7 @@ export async function deleteUser(userId: string): Promise<void> {
         SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE
       `;
       if (users.length === 0) throw new UserNotFoundError(userId);
+      await tx.plannedSession.deleteMany({ where: { userId } });
       await tx.advisorNote.deleteMany({ where: { userId } });
       await tx.dailyScore.deleteMany({ where: { userId } });
       await tx.workout.deleteMany({ where: { userId } });

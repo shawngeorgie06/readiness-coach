@@ -16,6 +16,10 @@ final class AppStore {
     /// `.task(id:)`, so a day or time zone change while open re-runs their refresh
     /// and redraws their date-keyed charts.
     private(set) var currentDay: LocalDay
+    /// The signed-in account's plans API, for the Train tab. Reassigned only
+    /// when the account, its credentials or the session change, so screens
+    /// reading it don't redraw on every activation.
+    private(set) var planAccount: PlanAccount?
 
     @ObservationIgnored private let cache: ResourceDiskCache
     @ObservationIgnored private let now: () -> Date
@@ -62,6 +66,9 @@ final class AppStore {
         if self.userId != userId { clearMemory() }
         self.userId = userId
         self.api = api
+        let id = PlanAccount.ID(session: session, userId: userId, client: (api as? APIClient)?.identity)
+        let account = (api as? PlanAPI).map { PlanAccount(id: id, api: $0) }
+        if account?.id != planAccount?.id { planAccount = account }
         load(.today, into: \.today)
         load(.body, into: \.body)
         load(.train, into: \.train)
@@ -144,6 +151,7 @@ final class AppStore {
         clearMemory()
         userId = nil
         api = nil
+        planAccount = nil
         cache.removeAll()
     }
 
@@ -280,4 +288,16 @@ final class AppStore {
             fetchedAt: envelope.fetchedAt, etag: envelope.etag
         )
     }
+}
+
+/// Who the Train tab's plans belong to, and the API that reads and writes them.
+struct PlanAccount {
+    struct ID: Hashable {
+        let session: Int
+        let userId: String
+        let client: APIClient.Identity?
+    }
+
+    let id: ID
+    let api: PlanAPI
 }
