@@ -106,7 +106,7 @@ model AdvisorNote {
 model PlannedSession {
   id        String    @id @default(cuid())
   userId    String
-  user      User      @relation(fields: [userId], references: [id])
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   date      DateTime  @db.Date
   title     String
   minutes   Int

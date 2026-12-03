@@ -530,7 +530,9 @@ private struct TrainRuleRow: View {
 /// When saving or loading plans failed.
 struct TrainPlanNotice: View {
     let retry: () -> Void
-    let dismiss: () -> Void
+    /// Nil when plans never loaded: there is nothing to fall back on, so the
+    /// notice stays until a retry works.
+    let dismiss: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -545,8 +547,10 @@ struct TrainPlanNotice: View {
                 Button("Retry", action: retry)
                     .buttonStyle(PosterLinkStyle())
                     .accessibilityLabel("Retry loading your plans")
-                Button("Dismiss", action: dismiss)
-                    .buttonStyle(PosterLinkStyle(color: Poster.inkSoft))
+                if let dismiss {
+                    Button("Dismiss", action: dismiss)
+                        .buttonStyle(PosterLinkStyle(color: Poster.inkSoft))
+                }
             }
         }
         .accessibilityElement(children: .contain)
@@ -555,10 +559,77 @@ struct TrainPlanNotice: View {
 
 // MARK: - Below the card
 
+/// Sessions today besides the one on the card. A hard one on a day that
+/// isn't Push gets its own Move and Keep, so none is left without a call.
+struct TrainOtherToday: View {
+    let plans: [PlannedSessionDTO]
+    let decision: Decision?
+    let busy: Set<String>
+    let moveTarget: (PlannedSessionDTO) -> String
+    let onMove: (PlannedSessionDTO, String) -> Void
+    let onKeep: (PlannedSessionDTO) -> Void
+    let onRemove: (PlannedSessionDTO) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            PosterLabel("Also today").accessibilityAddTraits(.isHeader)
+            ForEach(plans) { plan in
+                PosterRule()
+                row(plan)
+            }
+            PosterRule()
+        }
+    }
+
+    private func row(_ plan: PlannedSessionDTO) -> some View {
+        let call = TrainPlanState.needsCall(plan, decision: decision)
+        let target = moveTarget(plan)
+        let waiting = busy.contains(plan.id)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(plan.title)
+                        .font(PosterFont.text(15, .bold))
+                        .foregroundStyle(Poster.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(plan.kept ? "\(plan.minutes) min · kept" : "\(plan.minutes) min")
+                        .font(PosterFont.text(13, .medium))
+                        .foregroundStyle(Poster.inkSoft)
+                }
+                Spacer(minLength: 8)
+                PosterTag(text: plan.effort.title, alarm: plan.effort == .hard)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Today: \(plan.title), \(plan.minutes) minutes, \(plan.effort.rawValue)" + (plan.kept ? ", kept" : ""))
+            .accessibilityAction(named: "Remove") { onRemove(plan) }
+            if call {
+                HStack(spacing: 18) {
+                    Button("Move to \(TrainDays.shortWeekday(target)) →") { onMove(plan, target) }
+                        .buttonStyle(PosterLinkStyle())
+                        .accessibilityLabel("Move \(plan.title) to \(TrainDays.weekday(target))")
+                    Button("Keep it today") { onKeep(plan) }
+                        .buttonStyle(PosterLinkStyle(color: Poster.inkSoft))
+                        .accessibilityLabel("Keep \(plan.title) today")
+                }
+                .disabled(waiting)
+            }
+        }
+        .padding(.vertical, 10)
+        .frame(minHeight: Space.target)
+        .opacity(waiting ? 0.5 : 1)
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button("Remove", systemImage: "trash", role: .destructive) { onRemove(plan) }
+        }
+    }
+}
+
 /// Sessions planned for the next six days.
 struct TrainComingUp: View {
     let plans: [PlannedSessionDTO]
+    let today: String
     let busy: Set<String>
+    let onMoveBack: (PlannedSessionDTO) -> Void
     let onRemove: (PlannedSessionDTO) -> Void
     let onPlan: () -> Void
 
@@ -608,12 +679,26 @@ struct TrainComingUp: View {
         .opacity(busy.contains(plan.id) ? 0.5 : 1)
         .contentShape(Rectangle())
         .contextMenu {
+            if let back = backDay(plan) {
+                Button("Move back to \(back)", systemImage: "arrow.uturn.backward") { onMoveBack(plan) }
+            }
             Button("Remove", systemImage: "trash", role: .destructive) { onRemove(plan) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(TrainDays.weekday(plan.date)): \(plan.title), \(plan.minutes) minutes, \(plan.effort.rawValue)"
             + (plan.movedFrom.map { ", moved from \(TrainDays.weekday($0))" } ?? ""))
-        .accessibilityAction(named: "Remove") { onRemove(plan) }
+        .accessibilityActions {
+            if let back = backDay(plan) {
+                Button("Move back to \(back)") { onMoveBack(plan) }
+            }
+            Button("Remove") { onRemove(plan) }
+        }
+    }
+
+    /// A moved session can go back to its first day while that day hasn't passed.
+    private func backDay(_ plan: PlannedSessionDTO) -> String? {
+        guard let from = plan.movedFrom, from >= today else { return nil }
+        return from == today ? "today" : TrainDays.weekday(from)
     }
 
     private func subtitle(_ plan: PlannedSessionDTO) -> String {

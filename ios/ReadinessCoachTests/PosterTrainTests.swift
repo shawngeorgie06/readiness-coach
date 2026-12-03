@@ -22,6 +22,9 @@ private final class FakePlanAPI: PlanAPI, @unchecked Sendable {
     var patches: [PlanPatch] { locked { _patches } }
     var deleted: [String] { locked { _deleted } }
 
+    /// Puts a row on the server as if another request had saved it.
+    func seed(_ plan: PlannedSessionDTO) { locked { _stored.append(plan) } }
+
     func release() {
         let gate = locked { () -> CheckedContinuation<Void, Never>? in
             defer { _gate = nil }
@@ -35,9 +38,11 @@ private final class FakePlanAPI: PlanAPI, @unchecked Sendable {
         if fail { throw APIError.http(status: 500, code: nil) }
     }
 
+    /// Reads the server when asked, like a real GET; a held reply is that snapshot.
     func plans(from: String, to: String) async throws -> [PlannedSessionDTO] {
+        let snapshot = locked { _stored.filter { $0.date >= from && $0.date <= to } }
         try await pass()
-        return locked { _stored.filter { $0.date >= from && $0.date <= to } }
+        return snapshot
     }
 
     func createPlan(_ plan: NewPlan) async throws -> PlannedSessionDTO {
@@ -194,6 +199,117 @@ final class PosterTrainTests: XCTestCase {
     }
 
     @MainActor
+    func testACreateTheLoadAlreadySawIsListedOnce() async {
+        let api = FakePlanAPI([plan("p", day)])
+        let book = PlanBook(api: api)
+        await book.load(from: day, to: "2026-11-20")
+
+        api.hold = true
+        let create = Task { await book.create(NewPlan(date: day, title: "Tempo", minutes: 40, effort: .hard)) }
+        await waitUntil { api.isWaiting }
+        api.hold = false
+        // The server saved it and a refresh saw it before the POST answered.
+        api.seed(PlannedSessionDTO(id: "new", date: day, title: "Tempo", minutes: 40, effort: .hard, movedFrom: nil, kept: false))
+        await book.load(from: day, to: "2026-11-20")
+        api.release()
+        _ = await create.value
+        XCTAssertEqual(book.plans.map(\.id), ["new", "p"])
+
+        // A refresh with a change in flight on that row used to trap here.
+        api.hold = true
+        let keep = Task { await book.keep(book.plans[0]) }
+        await waitUntil { api.isWaiting }
+        api.hold = false
+        await book.load(from: day, to: "2026-11-20")
+        api.release()
+        await keep.value
+        XCTAssertEqual(book.plans.map(\.id), ["new", "p"])
+    }
+
+    @MainActor
+    func testALoadThatStartedBeforeAChangeCantUndoIt() async {
+        let api = FakePlanAPI([plan("p", day), plan("r", day, .easy)])
+        let book = PlanBook(api: api)
+        await book.load(from: day, to: "2026-11-20")
+
+        api.hold = true
+        let stale = Task { await book.load(from: day, to: "2026-11-20") }
+        await waitUntil { api.isWaiting }
+        api.hold = false
+        await book.move(book.plans.first { $0.id == "p" }!, from: day, to: "2026-11-15")
+        await book.remove(book.plans.first { $0.id == "r" }!)
+        XCTAssertTrue(book.pending.isEmpty)
+        // The held GET read the server before both changes landed.
+        api.release()
+        await stale.value
+        XCTAssertEqual(book.plans, [plan("p", "2026-11-15", movedFrom: day)], "no revert, no resurrection")
+
+        // A fresh load afterwards takes the server's word again.
+        await book.load(from: day, to: "2026-11-20")
+        XCTAssertEqual(book.plans, [plan("p", "2026-11-15", movedFrom: day)])
+    }
+
+    @MainActor
+    func testAFailedRemovePutsBackOnlyThatRow() async {
+        let api = FakePlanAPI([plan("p", day)])
+        let book = PlanBook(api: api)
+        await book.load(from: day, to: "2026-11-20")
+
+        api.hold = true
+        let remove = Task { await book.remove(book.plans[0]) }
+        await waitUntil { api.isWaiting }
+        api.hold = false
+        let created = await book.create(NewPlan(date: "2026-11-16", title: "Tempo", minutes: 40, effort: .hard))
+        XCTAssertTrue(created)
+        api.fail = true
+        api.release()
+        await remove.value
+        XCTAssertEqual(book.plans.map(\.id).sorted(), ["new", "p"], "the new session stays")
+        XCTAssertNotNil(book.error)
+    }
+
+    @MainActor
+    func testSwitchingAccountsMidSaveLeavesTheNewOneFree() async {
+        let old = FakePlanAPI([])
+        let book = PlanBook()
+        book.use(old, identity: "a")
+        old.hold = true
+        let create = Task { await book.create(NewPlan(date: day, title: "Tempo", minutes: 40, effort: .hard)) }
+        await waitUntil { old.isWaiting }
+        XCTAssertTrue(book.isCreating)
+
+        let new = FakePlanAPI([])
+        book.use(new, identity: "b")
+        XCTAssertFalse(book.isCreating)
+        XCTAssertFalse(book.isLoading)
+        let saved = await book.create(NewPlan(date: day, title: "Easy", minutes: 30, effort: .easy))
+        XCTAssertTrue(saved)
+        old.hold = false
+        old.release()
+        let stale = await create.value
+        XCTAssertFalse(stale, "the old account's reply is dropped")
+        XCTAssertEqual(book.plans.map(\.title), ["Easy"])
+    }
+
+    @MainActor
+    func testAFirstLoadFailureStaysUntilALoadWorks() async {
+        let api = FakePlanAPI([plan("p", day)])
+        let book = PlanBook(api: api)
+        api.fail = true
+        await book.load(from: day, to: "2026-11-20")
+        XCTAssertTrue(book.loadFailed)
+        book.clearError()
+        XCTAssertTrue(book.loadFailed, "dismissing doesn't pretend plans loaded")
+        api.fail = false
+        await book.load(from: day, to: "2026-11-20")
+        XCTAssertFalse(book.loadFailed)
+        api.fail = true
+        await book.load(from: day, to: "2026-11-20")
+        XCTAssertFalse(book.loadFailed, "a later failure keeps what loaded")
+        XCTAssertNotNil(book.error)
+    }
+
+    @MainActor
     func testStoreOffersThePlansAPIOnlyForAPIsThatHaveIt() {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("rc-train-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -233,6 +349,38 @@ final class PosterTrainTests: XCTestCase {
         let easy = plan("e", day, .easy, title: "Easy spin")
         XCTAssertEqual(TrainPlanState.of(plans: [easy], today: day, decision: .recover), .planned(easy))
         XCTAssertEqual(TrainPlanState.of(plans: [], today: day, decision: .recover), .none)
+    }
+
+    func testTwoHardSessionsKeepTheCardOnTheOneActedOn() {
+        let a = plan("a", day, title: "Intervals")
+        let b = plan("b", day, title: "Hills")
+        XCTAssertEqual(TrainPlanState.of(plans: [a, b], today: day, decision: .recover), .suggest(a, to: "2026-11-15"))
+
+        // Moving one keeps its Undo on the card; the other gets a row of its own.
+        let movedA = plan("a", "2026-11-15", title: "Intervals", movedFrom: day)
+        let afterMove = TrainPlanState.of(plans: [b, movedA], today: day, decision: .recover, prefer: "a")
+        XCTAssertEqual(afterMove, .moved(movedA))
+        XCTAssertEqual(TrainPlanState.of(plans: [b, movedA], today: day, decision: .recover), .moved(movedA),
+                       "after a relaunch too")
+        XCTAssertEqual(TrainPosterModel.otherToday([b, movedA], today: day, state: afterMove), [b])
+        XCTAssertTrue(TrainPlanState.needsCall(b, decision: .recover))
+        XCTAssertFalse(TrainPlanState.needsCall(b, decision: .push))
+        XCTAssertEqual(TrainPlanState.moveTarget(for: b, plans: [b, movedA], today: day), "2026-11-16",
+                       "doesn't stack on the day the first one went to")
+
+        // Keeping one keeps the card on it, with the other still reachable.
+        var keptA = a
+        keptA.kept = true
+        XCTAssertEqual(TrainPlanState.of(plans: [keptA, b], today: day, decision: .recover, prefer: "a"),
+                       .kept(keptA, to: "2026-11-15"))
+        XCTAssertEqual(TrainPlanState.of(plans: [keptA, b], today: day, decision: .recover),
+                       .suggest(b, to: "2026-11-15"), "without a focus, the one still needing a call leads")
+        let kept = TrainPlanState.kept(keptA, to: "2026-11-15")
+        XCTAssertEqual(TrainPosterModel.otherToday([keptA, b], today: day, state: kept), [b])
+
+        // Undo puts it back on today with its suggestion.
+        XCTAssertEqual(TrainPlanState.of(plans: [a, b], today: day, decision: .recover, prefer: "a"),
+                       .suggest(a, to: "2026-11-15"))
     }
 
     func testEveryDayAheadBusyFallsBackToTomorrow() {
@@ -282,6 +430,14 @@ final class PosterTrainTests: XCTestCase {
         XCTAssertEqual(chart.focus, .init(minutes: 50, hard: true, from: chart.todayIndex, to: chart.todayIndex + 1, ghost: true))
         XCTAssertEqual(chart.weekLabels, ["Oct 24", "Oct 31", "Nov 7", "Nov 14"])
         XCTAssertTrue(chart.accessibilitySummary.contains("Readiness today 58."))
+        XCTAssertTrue(chart.accessibilitySummary.contains("Last 7 days: 45 easy, 15 hard, 30 without heart rate."),
+                      chart.accessibilitySummary)
+
+        let moved = plan("p", "2026-11-15", movedFrom: day)
+        let movedChart = TrainChart(today: day, workouts: [], history: [], todayReadiness: 58,
+                                    plans: [moved, later], state: .moved(moved), timeZone: utc)
+        XCTAssertTrue(movedChart.accessibilitySummary.contains("Planned: Sunday 50 min, Tuesday 45 min."),
+                      movedChart.accessibilitySummary)
     }
 
     // MARK: Motion

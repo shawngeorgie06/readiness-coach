@@ -107,22 +107,39 @@ enum TrainPlanState: Equatable {
     /// How many days ahead a move can go; the chart shows that far.
     static let horizon = 6
 
-    static func of(plans: [PlannedSessionDTO], today: String, decision: Decision?) -> TrainPlanState {
+    /// `prefer` is the session the user last acted on, so the card stays on
+    /// it (and its Undo) when more than one session is in play today. The
+    /// others get rows of their own (`TrainPosterModel.otherToday`).
+    static func of(plans: [PlannedSessionDTO], today: String, decision: Decision?, prefer: String? = nil) -> TrainPlanState {
         let todays = plans.filter { $0.date == today }
-        let hard = todays.first { $0.effort == .hard }
-        if let hard, let decision, decision != .push {
-            let target = moveTarget(for: hard, plans: plans, today: today)
-            return hard.kept ? .kept(hard, to: target) : .suggest(hard, to: target)
+        let hard = todays.filter { $0.effort == .hard }
+        let movedAway = plans.filter { $0.movedFrom == today && $0.date > today }
+        let checks = decision.map { $0 != .push } ?? false
+
+        if let moved = movedAway.first(where: { $0.id == prefer }) { return .moved(moved) }
+        if checks, let plan = hard.first(where: { $0.id == prefer }) {
+            return judged(plan, plans: plans, today: today)
         }
-        if let moved = plans.first(where: { $0.movedFrom == today && $0.date > today }) {
-            return .moved(moved)
+        if let moved = movedAway.first { return .moved(moved) }
+        if checks, let plan = hard.first(where: { !$0.kept }) ?? hard.first {
+            return judged(plan, plans: plans, today: today)
         }
-        if let plan = hard ?? todays.first { return .planned(plan) }
+        if let plan = hard.first ?? todays.first { return .planned(plan) }
         return .none
     }
 
-    /// The first of the next six days without a hard session of its own, or
-    /// tomorrow when every one has one.
+    private static func judged(_ plan: PlannedSessionDTO, plans: [PlannedSessionDTO], today: String) -> TrainPlanState {
+        let target = moveTarget(for: plan, plans: plans, today: today)
+        return plan.kept ? .kept(plan, to: target) : .suggest(plan, to: target)
+    }
+
+    /// Whether a session today still needs a move-or-keep call.
+    static func needsCall(_ plan: PlannedSessionDTO, decision: Decision?) -> Bool {
+        plan.effort == .hard && !plan.kept && (decision.map { $0 != .push } ?? false)
+    }
+
+    /// The first of the next six days without a hard session of its own, so
+    /// two hard days don't stack, or tomorrow when every one has one.
     static func moveTarget(for plan: PlannedSessionDTO, plans: [PlannedSessionDTO], today: String) -> String {
         let busy = Set(plans.filter { $0.id != plan.id && $0.effort == .hard }.map(\.date))
         for offset in 1...horizon {
@@ -170,6 +187,8 @@ struct TrainChart: Equatable {
         let to: Int?
         /// Shows a dashed tomato outline where the move would put it.
         let ghost: Bool
+        /// The session has moved to `to` (rather than could move there).
+        var moved = false
     }
 
     var hasWorkouts: Bool { days.contains { $0.done > 0 } }
@@ -225,7 +244,7 @@ struct TrainChart: Equatable {
                           from: Self.pastDays, to: index[to], ghost: state.kind == .suggest)
         case let .moved(plan):
             focus = Focus(minutes: Double(plan.minutes), hard: plan.effort == .hard,
-                          from: Self.pastDays, to: index[plan.date], ghost: true)
+                          from: Self.pastDays, to: index[plan.date], ghost: true, moved: true)
         case let .planned(plan):
             focus = Focus(minutes: Double(plan.minutes), hard: plan.effort == .hard,
                           from: index[plan.date], to: nil, ghost: false)
@@ -339,6 +358,11 @@ enum TrainPosterModel {
         }
     }
 
+    /// Sessions today other than the one on the card, each with its own controls.
+    static func otherToday(_ plans: [PlannedSessionDTO], today: String, state: TrainPlanState) -> [PlannedSessionDTO] {
+        plans.filter { $0.date == today && $0.id != state.plan?.id }
+    }
+
     /// Plans after today, soonest first.
     static func comingUp(_ plans: [PlannedSessionDTO], today: String) -> [PlannedSessionDTO] {
         let end = TrainDays.add(TrainPlanState.horizon, to: today)
@@ -393,15 +417,23 @@ extension TrainChart {
     var accessibilitySummary: String {
         let past = days.prefix(todayIndex + 1)
         let lastWeek = past.suffix(7)
-        let easy = Int(lastWeek.reduce(0) { $0 + $1.easy + $1.unzoned }.rounded())
+        let easy = Int(lastWeek.reduce(0) { $0 + $1.easy }.rounded())
         let hard = Int(lastWeek.reduce(0) { $0 + $1.hard }.rounded())
-        var parts = ["Training minutes over four weeks.", "Last 7 days: \(easy) easy, \(hard) hard."]
+        let unzoned = Int(lastWeek.reduce(0) { $0 + $1.unzoned }.rounded())
+        var week = "Last 7 days: \(easy) easy, \(hard) hard"
+        if unzoned > 0 { week += ", \(unzoned) without heart rate" }
+        var parts = ["Training minutes over four weeks.", week + "."]
         if let score = days[todayIndex].readiness {
             parts.append("Readiness today \(Int(score.rounded())).")
         }
-        let planned = days.suffix(from: todayIndex + 1).filter { $0.planned > 0 }
+        // The moved session is drawn by the focus, not in `planned`.
+        var ahead = days.suffix(from: todayIndex + 1).map { ($0.date, $0.planned) }
+        if let focus, focus.moved, let to = focus.to, to > todayIndex {
+            ahead[to - todayIndex - 1].1 += focus.minutes
+        }
+        let planned = ahead.filter { $0.1 > 0 }
         if !planned.isEmpty {
-            parts.append("Planned: " + planned.map { "\(TrainDays.weekday($0.date)) \(Int($0.planned)) min" }.joined(separator: ", ") + ".")
+            parts.append("Planned: " + planned.map { "\(TrainDays.weekday($0.0)) \(Int($0.1)) min" }.joined(separator: ", ") + ".")
         }
         return parts.joined(separator: " ")
     }

@@ -14,11 +14,21 @@ final class PlanBook {
     /// Ids with a change on its way to the server; their buttons wait.
     private(set) var pending: Set<String> = []
     private(set) var isCreating = false
+    /// True when the last load failed and none has succeeded since, so there
+    /// is nothing to show. Not cleared by dismissing the notice.
+    private(set) var loadFailed = false
 
     @ObservationIgnored private var api: PlanAPI?
     @ObservationIgnored private var identity: AnyHashable?
     /// Bumped when the account changes, so a reply for the old one is dropped.
     @ObservationIgnored private var generation = 0
+    /// Bumped by every local change; `touched` keeps when each id last changed.
+    /// A load only takes the server's rows for ids nobody touched after it
+    /// started, so an older snapshot can't undo a newer change.
+    @ObservationIgnored private var clock = 0
+    @ObservationIgnored private var touched: [String: Int] = [:]
+    /// The newest load; an older one that answers later is dropped.
+    @ObservationIgnored private var loadSerial = 0
 
     init(api: PlanAPI? = nil) {
         self.api = api
@@ -32,6 +42,10 @@ final class PlanBook {
             loadedRange = nil
             error = nil
             pending = []
+            isLoading = false
+            isCreating = false
+            loadFailed = false
+            touched = [:]
         }
         self.identity = identity
         self.api = api
@@ -49,20 +63,28 @@ final class PlanBook {
     func load(from: String, to: String) async {
         guard let api else { return }
         let token = generation
+        loadSerial += 1
+        let serial = loadSerial
+        let startedAt = clock
         isLoading = true
-        defer { if token == generation { isLoading = false } }
+        defer { if token == generation, serial == loadSerial { isLoading = false } }
         do {
             let loaded = try await api.plans(from: from, to: to)
-            guard token == generation else { return }
-            // Changes still in flight win over what the server said before them.
-            // A pending id missing locally is being removed, so it stays out.
-            let local = Dictionary(uniqueKeysWithValues: plans.filter { pending.contains($0.id) }.map { ($0.id, $0) })
-            plans = Self.sorted(loaded.compactMap { pending.contains($0.id) ? local[$0.id] : $0 })
+            guard token == generation, serial == loadSerial else { return }
+            // Rows changed here since the load began keep their local version,
+            // or stay out if they were removed; the rest come from the server.
+            let changed = { (id: String) in self.pending.contains(id) || (self.touched[id] ?? 0) > startedAt }
+            var rows: [String: PlannedSessionDTO] = [:]
+            for plan in loaded where !changed(plan.id) { rows[plan.id] = plan }
+            for plan in plans where changed(plan.id) { rows[plan.id] = plan }
+            plans = Self.sorted(Array(rows.values))
             loadedRange = from...to
+            loadFailed = false
             error = nil
         } catch {
-            guard token == generation, !Task.isCancelled else { return }
+            guard token == generation, serial == loadSerial, !Task.isCancelled else { return }
             self.error = error.localizedDescription
+            if loadedRange == nil { loadFailed = true }
         }
     }
 
@@ -75,7 +97,7 @@ final class PlanBook {
         do {
             let created = try await api.createPlan(plan)
             guard token == generation else { return false }
-            plans = Self.sorted(plans + [created])
+            upsert(created)
             error = nil
             return true
         } catch {
@@ -102,51 +124,63 @@ final class PlanBook {
     }
 
     func remove(_ plan: PlannedSessionDTO) async {
-        guard let api, !pending.contains(plan.id) else { return }
+        guard let api, !pending.contains(plan.id),
+              let removed = plans.first(where: { $0.id == plan.id })
+        else { return }
         let token = generation
-        let before = plans
         pending.insert(plan.id)
+        touch(plan.id)
         plans.removeAll { $0.id == plan.id }
         do {
             try await api.deletePlan(id: plan.id)
             guard token == generation else { return }
             pending.remove(plan.id)
+            touch(plan.id)
             error = nil
         } catch APIError.http(status: 404, _) {
             // Already gone on the server.
             guard token == generation else { return }
             pending.remove(plan.id)
+            touch(plan.id)
         } catch {
             guard token == generation else { return }
             pending.remove(plan.id)
-            plans = before
+            // Only this row comes back; anything else that changed meanwhile stays.
+            upsert(removed)
             self.error = error.localizedDescription
         }
     }
 
     private func change(_ plan: PlannedSessionDTO, _ patch: PlanPatch) async {
         guard let api, !pending.contains(plan.id),
-              let index = plans.firstIndex(where: { $0.id == plan.id })
+              let original = plans.first(where: { $0.id == plan.id })
         else { return }
         let token = generation
-        let original = plans[index]
         pending.insert(plan.id)
-        plans[index] = patch.applied(to: original)
-        plans = Self.sorted(plans)
+        upsert(patch.applied(to: original))
         do {
             let saved = try await api.updatePlan(id: plan.id, patch)
             guard token == generation else { return }
             pending.remove(plan.id)
-            if let at = plans.firstIndex(where: { $0.id == plan.id }) { plans[at] = saved }
-            plans = Self.sorted(plans)
+            upsert(saved)
             error = nil
         } catch {
             guard token == generation else { return }
             pending.remove(plan.id)
-            if let at = plans.firstIndex(where: { $0.id == plan.id }) { plans[at] = original }
-            plans = Self.sorted(plans)
+            upsert(original)
             self.error = error.localizedDescription
         }
+    }
+
+    /// Puts a row in by id, so the list never holds one twice.
+    private func upsert(_ plan: PlannedSessionDTO) {
+        touch(plan.id)
+        plans = Self.sorted(plans.filter { $0.id != plan.id } + [plan])
+    }
+
+    private func touch(_ id: String) {
+        clock += 1
+        touched[id] = clock
     }
 
     private static func sorted(_ plans: [PlannedSessionDTO]) -> [PlannedSessionDTO] {

@@ -15,4 +15,4 @@ CREATE TABLE "PlannedSession" (
 
 CREATE INDEX "PlannedSession_userId_date_idx" ON "PlannedSession"("userId", "date");
 
-ALTER TABLE "PlannedSession" ADD CONSTRAINT "PlannedSession_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "PlannedSession" ADD CONSTRAINT "PlannedSession_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;

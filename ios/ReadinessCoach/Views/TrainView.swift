@@ -20,6 +20,8 @@ struct TrainView: View {
     @State private var showPlanForm = false
     /// 0 with the session on today, 1 on the day it moved to.
     @State private var move: Double = 0
+    /// The session the user last moved or kept; the card stays on it.
+    @State private var focusID: String?
     @Namespace private var coachZoom
 
     /// Readiness on the chart reaches back as far as its bars.
@@ -30,10 +32,17 @@ struct TrainView: View {
     /// True once real content (or an empty/error state) replaces the skeleton.
     private var perfContentReady: Bool { resource.value != nil || resource.error != nil }
 
-    private var plansReady: Bool { book.loadedRange != nil || book.error != nil || store.planAccount == nil }
+    private var plansReady: Bool { book.loadedRange != nil || store.planAccount == nil }
+    /// Plans never loaded and the last try failed: nothing to show for them.
+    private var plansFailed: Bool { !plansReady && book.loadFailed }
 
     private var state: TrainPlanState {
-        TrainPlanState.of(plans: book.plans, today: today, decision: todayScore?.decision)
+        TrainPlanState.of(plans: book.plans, today: today, decision: todayScore?.decision, prefer: focusID)
+    }
+
+    /// The session that moved off today, while the card shows it.
+    private static func movedID(_ state: TrainPlanState) -> String? {
+        state.kind == .moved ? state.plan?.id : nil
     }
 
     /// Today's score, only when it is for today.
@@ -116,13 +125,19 @@ struct TrainView: View {
             .task(id: store.taskID(.history(days: Self.historyDays))) { await store.refresh(.history(days: Self.historyDays)) }
             .task(id: PlanTaskID(account: store.planAccount?.id, day: today)) { await loadPlans() }
             .onAppear {
-                move = state.kind == .moved ? 1 : 0
+                move = Self.movedID(state) == nil ? 0 : 1
                 if perfContentReady { PerfSignpost.endTabSwitchIfNeeded(tab: "train") }
             }
-            .onChange(of: state.kind == .moved) { _, moved in
-                let target: Double = moved ? 1 : 0
+            .onChange(of: Self.movedID(state)) { old, new in
+                let target: Double = new == nil ? 0 : 1
                 if reduceMotion {
                     move = target
+                } else if old != nil, new != nil {
+                    // Another session moved: start its move from today.
+                    move = 0
+                    Task { @MainActor in
+                        withAnimation(.linear(duration: TrainMotion.moveDuration)) { move = 1 }
+                    }
                 } else {
                     withAnimation(.linear(duration: TrainMotion.moveDuration)) { move = target }
                 }
@@ -195,11 +210,11 @@ struct TrainView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.top, 18)
-        } else {
+        } else if !plansFailed {
             TrainHeadSkeleton()
         }
 
-        if hasNotices { notices.padding(.top, 16) }
+        if hasNotices { notices.padding(.top, plansFailed ? 0 : 16) }
 
         if plansReady {
             TrainChartBlock(
@@ -220,34 +235,60 @@ struct TrainView: View {
             }
             .padding(.top, 18)
 
+            let others = TrainPosterModel.otherToday(book.plans, today: today, state: state)
+            if !others.isEmpty {
+                TrainOtherToday(
+                    plans: others,
+                    decision: score?.decision,
+                    busy: book.pending,
+                    moveTarget: { TrainPlanState.moveTarget(for: $0, plans: book.plans, today: today) },
+                    onMove: { plan, to in
+                        focusID = plan.id
+                        Task { await book.move(plan, from: today, to: to) }
+                    },
+                    onKeep: { plan in
+                        focusID = plan.id
+                        Task { await book.keep(plan) }
+                    },
+                    onRemove: { plan in Task { await book.remove(plan) } }
+                )
+                .padding(.top, 22)
+            }
+
             swapping(key, stagger: 0.22) {
                 TrainComingUp(
                     plans: TrainPosterModel.comingUp(book.plans, today: today),
+                    today: today,
                     busy: book.pending,
+                    onMoveBack: { plan in
+                        focusID = plan.id
+                        Task { await book.undoMove(plan) }
+                    },
                     onRemove: { plan in Task { await book.remove(plan) } },
                     onPlan: { showPlanForm = true }
                 )
             }
             .padding(.top, 26)
+        }
 
-            if let series {
-                TrainWeekStats(series: series).padding(.top, 26)
-                if series.groups.isEmpty {
-                    Text("No workouts in the last four weeks. They appear after your Watch or iPhone records them and Today syncs Health.")
-                        .font(PosterFont.text(15, .medium))
-                        .foregroundStyle(Poster.inkSoft)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 18)
-                } else {
-                    Text("Workouts.".uppercased())
-                        .font(PosterFont.display(40, relativeTo: .largeTitle))
-                        .foregroundStyle(Poster.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                        .padding(.top, 28)
-                    TrainWorkoutList(groups: series.groups) { selectedWorkout = $0 }
-                        .padding(.top, 14)
-                }
+        // Workouts don't depend on plans, so they show whatever plans are doing.
+        if let series {
+            TrainWeekStats(series: series).padding(.top, 26)
+            if series.groups.isEmpty {
+                Text("No workouts in the last four weeks. They appear after your Watch or iPhone records them and Today syncs Health.")
+                    .font(PosterFont.text(15, .medium))
+                    .foregroundStyle(Poster.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 18)
+            } else {
+                Text("Workouts.".uppercased())
+                    .font(PosterFont.display(40, relativeTo: .largeTitle))
+                    .foregroundStyle(Poster.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.top, 28)
+                TrainWorkoutList(groups: series.groups) { selectedWorkout = $0 }
+                    .padding(.top, 14)
             }
         }
     }
@@ -276,12 +317,21 @@ struct TrainView: View {
                 guard let plan else { return }
                 switch state {
                 case let .suggest(_, to), let .kept(_, to):
+                    focusID = plan.id
                     Task { await book.move(plan, from: today, to: to) }
                 default: break
                 }
             },
-            onKeep: { if let plan { Task { await book.keep(plan) } } },
-            onUndo: { if let plan { Task { await book.undoMove(plan) } } },
+            onKeep: {
+                guard let plan else { return }
+                focusID = plan.id
+                Task { await book.keep(plan) }
+            },
+            onUndo: {
+                guard let plan else { return }
+                focusID = plan.id
+                Task { await book.undoMove(plan) }
+            },
             onRemove: { if let plan { Task { await book.remove(plan) } } },
             onPlan: { showPlanForm = true },
             onCoach: score.flatMap { score in
@@ -296,16 +346,16 @@ struct TrainView: View {
     private var hasNotices: Bool {
         ResourceNoticeState.of(store.today, currentDay: today, errorsOnly: true) != nil
             || ResourceNoticeState.of(resource, currentDay: today, errorsOnly: false) != nil
-            || book.error != nil
+            || book.error != nil || plansFailed
     }
 
     @ViewBuilder
     private var notices: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if book.error != nil {
+            if book.error != nil || plansFailed {
                 TrainPlanNotice(
                     retry: { Task { await loadPlans() } },
-                    dismiss: { book.clearError() }
+                    dismiss: plansReady ? { book.clearError() } : nil
                 )
             }
             ResourceNotice(resource: store.today, noun: "your score", currentDay: today, errorsOnly: true) {
