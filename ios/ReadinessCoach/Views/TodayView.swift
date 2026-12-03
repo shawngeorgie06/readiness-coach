@@ -89,7 +89,7 @@ struct TodayView: View {
             }
             .refreshable { await refresh() }
             .scrollContentBackground(.hidden)
-            .background(Poster.cream.ignoresSafeArea())
+            .background(Poster.paper.ignoresSafeArea())
             .environment(\.inkTones, .poster)
             .toolbar(.hidden, for: .navigationBar)
             .sensoryFeedback(.success, trigger: refreshCount)
@@ -192,7 +192,7 @@ struct TodayView: View {
             Button { showSettings = true } label: {
                 Text(initials)
                     .font(PosterFont.text(12, .black, relativeTo: .caption))
-                    .foregroundStyle(Poster.cream)
+                    .foregroundStyle(Poster.paper)
                     .frame(width: 32, height: 32)
                     .background(Poster.ink, in: Circle())
                     .frame(minWidth: Space.target, minHeight: Space.target)

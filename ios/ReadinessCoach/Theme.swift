@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 extension Color {
     init(hex: UInt32, alpha: Double = 1) {
@@ -7,6 +8,18 @@ extension Color {
                   green: Double((hex >> 8) & 0xFF) / 255,
                   blue: Double(hex & 0xFF) / 255,
                   opacity: alpha)
+    }
+
+    static func adaptive(light: UInt32, dark: UInt32) -> Color {
+        Color(uiColor: UIColor { traits in
+            let hex = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(
+                red: CGFloat((hex >> 16) & 0xFF) / 255,
+                green: CGFloat((hex >> 8) & 0xFF) / 255,
+                blue: CGFloat(hex & 0xFF) / 255,
+                alpha: 1
+            )
+        })
     }
 }
 
@@ -129,9 +142,9 @@ enum Pillar: CaseIterable, Identifiable {
 
 /// Poster colors for app surfaces, controls and data series.
 enum Palette {
-    static let canvas = Poster.cream
-    static let surface = Poster.cream
-    static let surfaceHi = Color(hex: 0xF3EBE1)
+    static let canvas = Poster.paper
+    static let surface = Poster.paper
+    static let surfaceHi = Color.adaptive(light: 0xF3EBE1, dark: 0x292930)
     static let hairline = Poster.ink.opacity(0.22)
     static let track = Poster.ink.opacity(0.10)
 
@@ -140,15 +153,15 @@ enum Palette {
     static let textTertiary = Poster.inkMuted
     static let stroke = Poster.ink
     static let strokeSoft = hairline
-    static let accent = Poster.cobalt
+    static let accent = Color.adaptive(light: 0x2E4BFF, dark: 0x9CA9FF)
 
-    static let recovery = Color(hex: 0x19697A)
-    static let sleep = Poster.cobalt
-    static let load = Color(hex: 0x84365F)
+    static let recovery = Color.adaptive(light: 0x19697A, dark: 0x75CADD)
+    static let sleep = accent
+    static let load = Color.adaptive(light: 0x84365F, dark: 0xE29AC2)
 
-    static let success = Color(hex: 0x146646)
-    static let warn = Color(hex: 0x795013)
-    static let danger = Color(hex: 0xAD3022)
+    static let success = Color.adaptive(light: 0x146646, dark: 0x79D9B0)
+    static let warn = Color.adaptive(light: 0x795013, dark: 0xF1C478)
+    static let danger = Color.adaptive(light: 0xAD3022, dark: 0xFF9581)
 
     static let elevated = surface
     static let mint = recovery
@@ -250,7 +263,6 @@ extension View {
             .background(Palette.canvas.ignoresSafeArea())
             .toolbarBackground(Palette.canvas, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(.light, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
     }
 }

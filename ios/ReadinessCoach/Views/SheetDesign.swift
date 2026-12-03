@@ -222,7 +222,6 @@ extension View {
             .scrollContentBackground(.hidden)
             .background(Palette.surface.ignoresSafeArea())
             .toolbarBackground(Palette.surface, for: .navigationBar)
-            .toolbarColorScheme(.light, for: .navigationBar)
             .presentationBackground(Palette.surface)
     }
 }
