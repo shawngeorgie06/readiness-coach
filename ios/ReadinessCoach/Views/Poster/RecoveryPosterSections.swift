@@ -98,6 +98,9 @@ struct RecoveryTrendBlock: View {
     let isLoading: Bool
     let failed: Bool
     let retry: () -> Void
+    /// Kept above the data branch so a metric with no readings doesn't reset it.
+    @State private var entrance: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -110,7 +113,9 @@ struct RecoveryTrendBlock: View {
             if trend.hasData {
                 legend.padding(.top, 2)
                 VStack(alignment: .leading, spacing: 6) {
-                    RecoveryTrendChart(trend: trend).frame(height: 132)
+                    RecoveryTrendChart(trend: trend, reveal: reduceMotion ? 1 : entrance)
+                        .opacity(reduceMotion ? entrance : 1)
+                        .frame(height: 132)
                     RecoveryTrendAxis(trend: trend)
                 }
                 .padding(.top, 10)
@@ -126,6 +131,7 @@ struct RecoveryTrendBlock: View {
                     : "No \(trend.metric.title) readings in the last 30 days. They appear after your Watch records them and Today syncs Health.")
             }
         }
+        .posterEntrance($entrance, when: trend.hasData)
         .posterBlock()
     }
 
@@ -221,14 +227,25 @@ struct RecoveryMetricToggle: View {
 
 /// The value line over your usual band. Days outside it on the side that is
 /// worse for you get tomato dots; missing days stay gaps.
-struct RecoveryTrendChart: View {
+struct RecoveryTrendChart: View, Animatable {
     let trend: RecoveryTrend
+    /// The entrance, 0…1; drawn finished at 1.
+    var reveal: Double = 1
+
+    var animatableData: Double {
+        get { reveal }
+        set { reveal = newValue }
+    }
 
     var body: some View {
         Canvas { context, size in
             let geometry = RecoveryTrendGeometry(trend: trend, size: size)
             let dash = StrokeStyle(lineWidth: 1.25, dash: [4, 3])
+            let draw = PosterMotion.lineDraw(reveal, start: PosterMotion.lineOnlyStart)
+            let drawnX = size.width * draw
 
+            // The band fades in, the line draws on, and each dot pops as the line reaches it.
+            context.opacity = PosterMotion.easeOut(PosterMotion.window(reveal, start: 0, length: 0.24))
             if let band = geometry.band {
                 context.fill(Path(band), with: .color(Poster.onCobalt.opacity(0.16)))
                 for y in [band.minY, band.maxY] {
@@ -244,26 +261,40 @@ struct RecoveryTrendChart: View {
                     .foregroundColor(Poster.onCobalt)
                 context.draw(text, at: CGPoint(x: size.width, y: label.y), anchor: label.anchor)
             }
+            context.opacity = 1
 
-            for run in geometry.runs {
-                if run.count == 1, let point = run.first {
-                    let dot = Path(ellipseIn: CGRect(x: point.x - 2, y: point.y - 2, width: 4, height: 4))
-                    context.fill(dot, with: .color(Poster.onCobalt))
-                } else {
-                    var line = Path()
-                    line.addLines(run)
-                    context.stroke(line, with: .color(Poster.onCobalt), style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
+            if draw > 0 {
+                context.drawLayer { layer in
+                    if draw < 1 {
+                        layer.clip(to: Path(CGRect(x: 0, y: 0, width: drawnX, height: size.height)))
+                    }
+                    for run in geometry.runs {
+                        if run.count == 1, let point = run.first {
+                            let dot = Path(ellipseIn: CGRect(x: point.x - 2, y: point.y - 2, width: 4, height: 4))
+                            layer.fill(dot, with: .color(Poster.onCobalt))
+                        } else {
+                            var line = Path()
+                            line.addLines(run)
+                            layer.stroke(line, with: .color(Poster.onCobalt), style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
+                        }
+                    }
                 }
             }
 
-            for point in geometry.offPoints {
-                let dot = Path(ellipseIn: CGRect(x: point.x - 3.2, y: point.y - 3.2, width: 6.4, height: 6.4))
+            for point in geometry.offPoints where draw >= 1 || point.x <= drawnX {
+                // Pops over the next tenth of the chart's width the line covers.
+                let pop = draw >= 1 ? 1 : PosterMotion.backOut(Double((drawnX - point.x) / max(size.width * 0.1, 1)))
+                let radius = 3.2 * pop
+                let dot = Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2))
                 context.fill(dot, with: .color(Poster.tomato))
                 context.stroke(dot, with: .color(Poster.onTomato), lineWidth: 1.25)
             }
 
-            if let end = geometry.end, let last = trend.days.last, let value = last.value {
-                let dot = Path(ellipseIn: CGRect(x: end.x - 5, y: end.y - 5, width: 10, height: 10))
+            let pop = PosterMotion.endPop(reveal, lineStart: PosterMotion.lineOnlyStart)
+            if pop > 0, let end = geometry.end, let last = trend.days.last, let value = last.value {
+                let radius = 5 * pop
+                let dot = Path(ellipseIn: CGRect(x: end.x - radius, y: end.y - radius, width: radius * 2, height: radius * 2))
+                context.opacity = min(pop, 1)
                 context.fill(dot, with: .color(last.isOff ? Poster.tomato : Poster.onCobalt))
                 context.stroke(dot, with: .color(Poster.onTomato), lineWidth: 1.5)
                 let label = Text("\(trend.metric.vital.format(value)) \(trend.metric.unit)")
