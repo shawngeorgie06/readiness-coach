@@ -109,10 +109,12 @@ struct SleepView: View {
         let poster = SleepPoster(days: days, currentDay: store.currentDay.date)
 
         if let poster {
+            // The sticker's score is for the night on screen, or it isn't shown.
+            let scored = today.flatMap { $0.date == poster.night.date ? $0 : nil }
             SleepPosterHead(
                 poster: poster,
-                score: today.map { Pillar.sleep.score(in: $0.pillars).score },
-                openCoach: today.map { today in { openCoach(today: today, fromNumber: true) } }
+                score: scored.map { Pillar.sleep.score(in: $0.pillars).score },
+                openCoach: scored.map { today in { openCoach(today: today, fromNumber: true) } }
             )
             .modifier(CoachZoomSource(id: .pillar(.sleep), namespace: coachZoom, enabled: !reduceMotion))
 

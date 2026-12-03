@@ -204,8 +204,9 @@ struct SleepNightGeometry {
             let minX = x(segment.start)
             return CGRect(x: minX, y: top(segment.stage), width: max(x(segment.end) - minX, 2.5), height: Self.barHeight)
         }
+        // Only blocks that meet are joined; a gap in the record stays a gap.
         connectors = zip(segments, segments.dropFirst()).compactMap { previous, next in
-            guard previous.stage != next.stage else { return nil }
+            guard previous.stage != next.stage, next.start.timeIntervalSince(previous.end) <= 60 else { return nil }
             let (a, b) = (top(previous.stage), top(next.stage))
             return Connector(x: x(next.start), top: min(a, b) + Self.barHeight / 2, bottom: max(a, b) + Self.barHeight / 2)
         }
@@ -243,12 +244,18 @@ struct SleepFortnightBlock: View {
             if fortnight.hasSpans {
                 legend.padding(.top, 4)
                 VStack(alignment: .leading, spacing: 6) {
-                    SleepFortnightChart(fortnight: fortnight).frame(height: 160)
+                    SleepFortnightChart(fortnight: fortnight)
+                        .frame(height: 160)
+                        // The summary, then one stop per recorded night.
+                        .accessibilityChildren {
+                            Text(fortnight.accessibilitySummary)
+                            ForEach(Array(fortnight.nightLabels.enumerated()), id: \.offset) { _, label in
+                                Text(label)
+                            }
+                        }
                     SleepFortnightAxis(fortnight: fortnight)
                 }
                 .padding(.top, 14)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(fortnight.accessibilitySummary)
             } else {
                 Text("No sleep times in the last 14 nights. They appear after your Watch records sleep and Today syncs Health.")
                     .font(PosterFont.text(14, .medium))
@@ -363,7 +370,8 @@ struct SleepFortnightGeometry {
         let nights = fortnight.nights
         let slot = max(size.width - Self.labelLane, 0) / CGFloat(max(nights.count, 1))
         let usual = [fortnight.usualOnset, fortnight.usualWake].compactMap { $0 }
-        let times = nights.flatMap { night in night.hasSpan ? [night.onset!, night.wake!] : [] } + usual
+        let spans = nights.compactMap { night in night.hasSpan ? (night.onset!, night.wake!) : nil }
+        let times = spans.flatMap { [$0.0, $0.1] } + usual
         let low = ((times.min() ?? 600) - 15).flooredToHour
         let high = max(((times.max() ?? 1140) + 15).ceiledToHour, low + 60)
         domain = low...high
@@ -375,9 +383,11 @@ struct SleepFortnightGeometry {
 
         let width = min(8, slot * 0.55)
         bars = nights.enumerated().compactMap { index, night in
-            guard let onset = night.onset, let wake = night.wake, wake > onset else { return nil }
+            guard night.hasSpan, let onset = night.onset, let wake = night.wake else { return nil }
             let x = slot * (CGFloat(index) + 0.5)
-            return Bar(index: index, rect: CGRect(x: x - width / 2, y: y(onset), width: width, height: y(wake) - y(onset)), isLate: night.isLate)
+            // A short night still shows as a mark.
+            let height = max(y(wake) - y(onset), 3)
+            return Bar(index: index, rect: CGRect(x: x - width / 2, y: y(onset), width: width, height: height), isLate: night.isLate)
         }
         usualLines = usual.map(y)
 

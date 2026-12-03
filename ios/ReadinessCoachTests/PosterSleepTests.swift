@@ -60,6 +60,33 @@ final class PosterSleepTests: XCTestCase {
         XCTAssertEqual(SleepPosterModel.minutes("2026-10-21T03:05:00Z", night: "2026-10-21", timeZone: newYork), 665)
     }
 
+    func testTimesOfNightReadTheClockAcrossDaylightSaving() throws {
+        let newYork = TimeZone(identifier: "America/New_York")!
+        // Clocks fell back at 2 AM on Nov 1, 2026: 12:05Z is 7:05 AM EST.
+        XCTAssertEqual(SleepPosterModel.minutes("2026-11-01T12:05:00Z", night: "2026-11-01", timeZone: newYork), 1145)
+        XCTAssertEqual(SleepPosterModel.minutes("2026-11-01T03:00:00Z", night: "2026-11-01", timeZone: newYork), 660)
+        // Clocks sprang forward at 2 AM on Mar 8, 2026: 11:05Z is 7:05 AM EDT.
+        XCTAssertEqual(SleepPosterModel.minutes("2026-03-08T11:05:00Z", night: "2026-03-08", timeZone: newYork), 1145)
+        XCTAssertEqual(SleepPosterModel.minutes("2026-03-08T04:00:00Z", night: "2026-03-08", timeZone: newYork), 660)
+
+        // Back from clock minutes to the instant, on both kinds of night.
+        let iso = ISO8601DateFormatter()
+        XCTAssertEqual(SleepPosterModel.date(1145, night: "2026-11-01", timeZone: newYork), iso.date(from: "2026-11-01T12:05:00Z"))
+        XCTAssertEqual(SleepPosterModel.date(1145, night: "2026-03-08", timeZone: newYork), iso.date(from: "2026-03-08T11:05:00Z"))
+        XCTAssertEqual(SleepPosterModel.date(665, night: "2026-10-21", timeZone: utc), iso.date(from: "2026-10-20T23:05:00Z"))
+
+        // A usual 7:00 AM wake stays 7:00 AM on the night the clocks change.
+        let wakes = ["2026-10-27", "2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31"]
+        var days = try wakes.map { date in
+            try night(date, hours: 8, start: nil, end: "\(date)T11:00:00Z")
+        }
+        days.append(try night("2026-11-01", hours: 8, start: "2026-11-01T03:00:00Z", end: "2026-11-01T12:00:00Z"))
+        let poster = try XCTUnwrap(SleepPoster(days: days, currentDay: "2026-11-01", timeZone: newYork))
+        XCTAssertEqual(poster.usualWake, 1140)
+        XCTAssertEqual(poster.wake, 1140)
+        XCTAssertEqual(poster.nightHeader, "Last night · 11:00 PM – 7:00 AM")
+    }
+
     func testClocksSpansAndDurations() {
         XCTAssertEqual(SleepPosterModel.clock(665), "11:05 PM")
         XCTAssertEqual(SleepPosterModel.clock(720), "12:00 AM")
@@ -157,8 +184,9 @@ final class PosterSleepTests: XCTestCase {
         XCTAssertNil(poster.tonight)
         XCTAssertFalse(poster.stickerShowsHours)
         XCTAssertEqual(poster.nightName, "Night of Oct 20")
-        XCTAssertEqual(poster.headline.lines, ["Night of Oct 20,", "6h 12m", "asleep."])
-        XCTAssertEqual(poster.headline.highlight, 1)
+        XCTAssertEqual(poster.headline.lines, ["Night of", "Oct 20,", "6h 12m", "asleep."])
+        XCTAssertEqual(poster.headline.highlight, 2)
+        XCTAssertEqual(poster.headline.spoken, "Night of Oct 20, 6h 12m asleep.")
         XCTAssertEqual(poster.lede, "On the night of Oct 20 you fell asleep at 12:52 AM and woke at 7:06 AM.")
         XCTAssertEqual(poster.stages.map(\.tag), [nil, nil, nil, nil])
         XCTAssertEqual(poster.caption(for: poster.stages[0]), "13% of the night.")
@@ -210,7 +238,59 @@ final class PosterSleepTests: XCTestCase {
         XCTAssertTrue(poster.caption(for: poster.stages[3]).hasSuffix("One wake-up at 4:57 AM, 2m."))
     }
 
+    func testANapDoesNotStretchTheNight() throws {
+        let timeline = """
+        [{"stage":"core","startAt":"2026-10-20T14:00:00Z","endAt":"2026-10-20T14:30:00Z","hours":0.5},
+         {"stage":"core","startAt":"2026-10-20T23:00:00Z","endAt":"2026-10-21T02:00:00Z","hours":3},
+         {"stage":"awake","startAt":"2026-10-21T02:00:00Z","endAt":"2026-10-21T02:10:00Z","hours":0.17},
+         {"stage":"deep","startAt":"2026-10-21T02:10:00Z","endAt":"2026-10-21T07:00:00Z","hours":4.83}]
+        """
+        // The server's start is the nap's.
+        let day = try night("2026-10-21", hours: 8.3, start: "2026-10-20T14:00:00Z", end: "2026-10-21T07:00:00Z", timeline: timeline)
+        let poster = try XCTUnwrap(SleepPoster(days: [day], currentDay: "2026-10-21", timeZone: utc))
+        XCTAssertEqual(poster.onset, 660)
+        XCTAssertEqual(poster.wake, 1140)
+        XCTAssertEqual(poster.segments.count, 3, "the night block draws the night, not the nap")
+        XCTAssertEqual(poster.wakes?.count, 1)
+
+        let fortnight = SleepFortnight(days: [day], endingOn: "2026-10-21", usualOnset: nil, usualWake: nil, timeZone: utc)
+        XCTAssertEqual(fortnight.nights.last?.onset, 660)
+
+        // Blocks that don't meet aren't joined.
+        let geometry = SleepNightGeometry(poster: poster, size: CGSize(width: 320, height: 134))
+        XCTAssertEqual(geometry.connectors.count, 2)
+    }
+
+    func testWakeUpsNeedSleepOnBothSides() throws {
+        let timeline = """
+        [{"stage":"awake","startAt":"2026-10-20T22:40:00Z","endAt":"2026-10-20T23:00:00Z","hours":0.33},
+         {"stage":"core","startAt":"2026-10-20T23:00:00Z","endAt":"2026-10-21T06:00:00Z","hours":7},
+         {"stage":"awake","startAt":"2026-10-21T06:00:00Z","endAt":"2026-10-21T06:20:00Z","hours":0.33}]
+        """
+        // No sleep times from the server, so only the blocks can say.
+        let day = try night("2026-10-21", hours: 7, start: nil, end: nil, timeline: timeline)
+        let poster = try XCTUnwrap(SleepPoster(days: [day], currentDay: "2026-10-21", timeZone: utc))
+        XCTAssertEqual(poster.wakes, SleepPoster.Wakes(count: 0, longest: 0, only: nil))
+    }
+
     // MARK: Two weeks
+
+    func testFortnightNightsReadOneByOne() throws {
+        let fortnight = SleepFortnight(days: try lateWeek(), endingOn: "2026-10-21", usualOnset: 665, usualWake: 1140, timeZone: utc)
+        XCTAssertEqual(fortnight.nightLabels.count, 7)
+        XCTAssertEqual(
+            fortnight.nightLabels.last,
+            "\(RecoveryDates.longDate("2026-10-21")), asleep 12:52 AM to 7:06 AM, 6h 12m asleep, 30 minutes or more later than usual."
+        )
+    }
+
+    func testANightWithoutLengthHasNoBar() throws {
+        let day = try night("2026-10-21", hours: 0.5, start: "2026-10-21T01:00:00Z", end: "2026-10-21T01:00:30Z")
+        let fortnight = SleepFortnight(days: [day], endingOn: "2026-10-21", usualOnset: nil, usualWake: nil, timeZone: utc)
+        XCTAssertFalse(fortnight.hasSpans)
+        XCTAssertTrue(SleepFortnightGeometry(fortnight: fortnight, size: CGSize(width: 324, height: 160)).bars.isEmpty)
+        XCTAssertTrue(fortnight.nightLabels[0].contains("no sleep times"))
+    }
 
     func testFortnightStats() throws {
         let fortnight = SleepFortnight(days: try lateWeek(), endingOn: "2026-10-21", usualOnset: 665, usualWake: 1140, timeZone: utc)

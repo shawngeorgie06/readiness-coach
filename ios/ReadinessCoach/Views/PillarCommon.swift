@@ -21,10 +21,6 @@ enum PillarTime {
         guard let iso else { return nil }
         return fractional.date(from: iso) ?? whole.date(from: iso)
     }
-
-    static func clock(_ iso: String?) -> String? {
-        parse(iso)?.formatted(.dateTime.hour().minute())
-    }
 }
 
 /// Number text without a trailing ".0": 12 → "12", 12.44 → "12.4".

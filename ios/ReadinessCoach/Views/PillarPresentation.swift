@@ -35,11 +35,10 @@ enum SleepStage: String, CaseIterable, Identifiable {
 }
 
 /// A hypnogram block with real instants.
-struct HypnogramSegment: Identifiable, Equatable {
+struct HypnogramSegment: Equatable {
     let stage: SleepStage
     let start: Date
     let end: Date
-    var id: String { "\(stage.rawValue)-\(start.timeIntervalSince1970)" }
 
     /// Parsed, time-ordered blocks. Unknown stages, unparseable times and
     /// empty blocks are dropped.
