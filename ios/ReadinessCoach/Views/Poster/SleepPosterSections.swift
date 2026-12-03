@@ -110,18 +110,6 @@ struct SleepHypnogram: View {
                 context.stroke(rule, with: .color(cream.opacity(0.22)), style: StrokeStyle(lineWidth: 1, dash: [1, 3]))
             }
 
-            if let late = geometry.late {
-                let bar = Path(roundedRect: late, cornerRadius: 3)
-                context.fill(bar, with: .color(Poster.tomato))
-                context.stroke(bar, with: .color(ink), lineWidth: 1.5)
-                if let minutes = poster.minutesLate {
-                    context.draw(
-                        small("\(SleepPosterModel.duration(minutes)) late"),
-                        at: CGPoint(x: late.minX, y: late.minY - 3), anchor: .bottomLeading
-                    )
-                }
-            }
-
             for connector in geometry.connectors {
                 var line = Path()
                 line.move(to: CGPoint(x: connector.x, y: connector.top))
@@ -132,6 +120,18 @@ struct SleepHypnogram: View {
                 let path = Path(roundedRect: block, cornerRadius: 3)
                 context.fill(path, with: .color(cream))
                 context.stroke(path, with: .color(ink), lineWidth: 1.5)
+            }
+            // Over the awake blocks before you fell asleep, so they can't hide it.
+            if let late = geometry.late {
+                let bar = Path(roundedRect: late, cornerRadius: 3)
+                context.fill(bar, with: .color(Poster.tomato))
+                context.stroke(bar, with: .color(ink), lineWidth: 1.5)
+                if let minutes = poster.minutesLate {
+                    context.draw(
+                        small("\(SleepPosterModel.duration(minutes)) late"),
+                        at: CGPoint(x: late.minX, y: late.minY - 3), anchor: .bottomLeading
+                    )
+                }
             }
 
             for tick in geometry.ticks {
@@ -206,7 +206,7 @@ struct SleepNightGeometry {
         }
         // Only blocks that meet are joined; a gap in the record stays a gap.
         connectors = zip(segments, segments.dropFirst()).compactMap { previous, next in
-            guard previous.stage != next.stage, next.start.timeIntervalSince(previous.end) <= 60 else { return nil }
+            guard previous.stage != next.stage, abs(next.start.timeIntervalSince(previous.end)) <= 60 else { return nil }
             let (a, b) = (top(previous.stage), top(next.stage))
             return Connector(x: x(next.start), top: min(a, b) + Self.barHeight / 2, bottom: max(a, b) + Self.barHeight / 2)
         }
@@ -257,11 +257,19 @@ struct SleepFortnightBlock: View {
                 }
                 .padding(.top, 14)
             } else {
-                Text("No sleep times in the last 14 nights. They appear after your Watch records sleep and Today syncs Health.")
+                let message = "No sleep times in the last 14 nights. They appear after your Watch records sleep and Today syncs Health."
+                Text(message)
                     .font(PosterFont.text(14, .medium))
                     .foregroundStyle(Poster.onCobalt)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 10)
+                    // The nights recorded without times still read one by one.
+                    .accessibilityChildren {
+                        Text(message)
+                        ForEach(Array(fortnight.nightLabels.enumerated()), id: \.offset) { _, label in
+                            Text(label)
+                        }
+                    }
             }
         }
         .posterBlock()
@@ -370,7 +378,7 @@ struct SleepFortnightGeometry {
         let nights = fortnight.nights
         let slot = max(size.width - Self.labelLane, 0) / CGFloat(max(nights.count, 1))
         let usual = [fortnight.usualOnset, fortnight.usualWake].compactMap { $0 }
-        let spans = nights.compactMap { night in night.hasSpan ? (night.onset!, night.wake!) : nil }
+        let spans = nights.compactMap { night in night.onset.flatMap { onset in night.barEnd.map { (onset, $0) } } }
         let times = spans.flatMap { [$0.0, $0.1] } + usual
         let low = ((times.min() ?? 600) - 15).flooredToHour
         let high = max(((times.max() ?? 1140) + 15).ceiledToHour, low + 60)
@@ -383,7 +391,7 @@ struct SleepFortnightGeometry {
 
         let width = min(8, slot * 0.55)
         bars = nights.enumerated().compactMap { index, night in
-            guard night.hasSpan, let onset = night.onset, let wake = night.wake else { return nil }
+            guard let onset = night.onset, let wake = night.barEnd else { return nil }
             let x = slot * (CGFloat(index) + 0.5)
             // A short night still shows as a mark.
             let height = max(y(wake) - y(onset), 3)

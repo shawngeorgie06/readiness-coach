@@ -57,6 +57,18 @@ enum SleepPosterModel {
         return calendar.date(bySettingHour: clock / 60, minute: clock % 60, second: 0, of: base)
     }
 
+    /// How long after the clock last read `usual` you fell asleep at
+    /// `start`, in real minutes, and that moment; negative when earlier.
+    /// When clocks go back and the time comes twice, it's the later one
+    /// before you fell asleep; when they go forward past it, it's the jump.
+    static func lateness(_ start: Date, usual: Int, night day: String, timeZone: TimeZone) -> (minutes: Int, from: Date)? {
+        guard let first = date(usual, night: day, timeZone: timeZone) else { return nil }
+        let again = first.addingTimeInterval(3600)
+        let candidates = minutes(again, night: day, timeZone: timeZone) == usual ? [first, again] : [first]
+        let from = candidates.filter { $0 <= start }.max() ?? first
+        return (Int((start.timeIntervalSince(from) / 60).rounded(.down)), from)
+    }
+
     private static func calendar(_ timeZone: TimeZone) -> Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
@@ -69,13 +81,26 @@ enum SleepPosterModel {
     /// afternoon nap and the night.
     static let sessionGap: TimeInterval = 90 * 60
 
+    /// One night's main sleep and what it adds up to.
+    struct NightSleep {
+        let segments: [HypnogramSegment]
+        let start: Date?
+        let end: Date?
+        /// The server's totals, unless a nap was set aside; then the main
+        /// sleep's own blocks.
+        let asleepMinutes: Int
+        let stages: SleepStages
+    }
+
     /// The night's main sleep: the run of stage blocks with the most time
     /// asleep, and when it began and ended. With one run, the server's sleep
-    /// times stand; with a nap as well, the main run's asleep blocks set them.
-    static func mainSleep(_ day: SleepDay) -> (segments: [HypnogramSegment], start: Date?, end: Date?) {
+    /// times stand; with a nap or stray awake blocks as well, the main run's
+    /// asleep blocks set them. Overlapping records from two sources count once.
+    static func mainSleep(_ day: SleepDay) -> NightSleep {
+        let all = HypnogramSegment.segments(day.timeline)
         var sessions: [[HypnogramSegment]] = []
         var reach: Date?
-        for segment in HypnogramSegment.segments(day.timeline) {
+        for segment in all {
             if let last = reach, segment.start.timeIntervalSince(last) <= sessionGap, !sessions.isEmpty {
                 sessions[sessions.count - 1].append(segment)
                 reach = max(last, segment.end)
@@ -84,16 +109,48 @@ enum SleepPosterModel {
                 reach = segment.end
             }
         }
-        func asleep(_ session: [HypnogramSegment]) -> TimeInterval {
-            session.filter { $0.stage != .awake }.reduce(0) { $0 + $1.end.timeIntervalSince($1.start) }
-        }
+        let serverTotals = (wholeMinutes(day.durationHours), day.stages)
+        let sleeping = sessions.indices.filter { covered(sessions[$0].filter { $0.stage != .awake }) > 0 }
         // The later run wins a tie.
-        let main = sessions.indices.max { (asleep(sessions[$0]), $0) < (asleep(sessions[$1]), $1) }.map { sessions[$0] } ?? []
+        guard let index = sleeping.max(by: {
+            (covered(sessions[$0].filter { $0.stage != .awake }), $0) < (covered(sessions[$1].filter { $0.stage != .awake }), $1)
+        }) else {
+            // Nothing asleep in the blocks, so they can't say when you slept.
+            return NightSleep(segments: all, start: PillarTime.parse(day.sleepStart), end: PillarTime.parse(day.sleepEnd),
+                              asleepMinutes: serverTotals.0, stages: serverTotals.1)
+        }
+        let main = sessions[index]
         guard sessions.count > 1 else {
-            return (main, PillarTime.parse(day.sleepStart), PillarTime.parse(day.sleepEnd))
+            return NightSleep(segments: main, start: PillarTime.parse(day.sleepStart), end: PillarTime.parse(day.sleepEnd),
+                              asleepMinutes: serverTotals.0, stages: serverTotals.1)
         }
         let sleep = main.filter { $0.stage != .awake }
-        return (main, sleep.first?.start ?? main.first?.start, sleep.map(\.end).max() ?? main.last?.end)
+        let (start, end) = (sleep.first?.start, sleep.map(\.end).max())
+        guard sleeping.count > 1 else {
+            return NightSleep(segments: main, start: start, end: end, asleepMinutes: serverTotals.0, stages: serverTotals.1)
+        }
+        func hours(_ stage: SleepStage) -> Double { covered(main.filter { $0.stage == stage }) / 3600 }
+        return NightSleep(
+            segments: main, start: start, end: end,
+            asleepMinutes: Int((covered(sleep) / 60).rounded()),
+            stages: SleepStages(deep: hours(.deep), rem: hours(.rem), core: hours(.core), awake: hours(.awake))
+        )
+    }
+
+    /// Seconds covered by `segments`, counting overlaps once.
+    static func covered(_ segments: [HypnogramSegment]) -> TimeInterval {
+        var total: TimeInterval = 0
+        var open: (start: Date, end: Date)?
+        for segment in segments.sorted(by: { $0.start < $1.start }) {
+            if let run = open, segment.start <= run.end {
+                open = (run.start, max(run.end, segment.end))
+            } else {
+                if let run = open { total += run.end.timeIntervalSince(run.start) }
+                open = (segment.start, segment.end)
+            }
+        }
+        if let run = open { total += run.end.timeIntervalSince(run.start) }
+        return total
     }
 
     /// "11:05 PM" for minutes after noon.
@@ -248,32 +305,32 @@ struct SleepPoster {
         self.night = night
         self.timeZone = timeZone
         nightName = SleepPosterModel.nightName(night.date, currentDay: currentDay)
-        asleepMinutes = SleepPosterModel.wholeMinutes(night.durationHours)
         let main = SleepPosterModel.mainSleep(night)
+        asleepMinutes = main.asleepMinutes
         let (start, end) = (main.start, main.end)
         onset = start.flatMap { SleepPosterModel.minutes($0, night: night.date, timeZone: timeZone) }
         wake = end.flatMap { SleepPosterModel.minutes($0, night: night.date, timeZone: timeZone) }
 
         // Earlier nights only, so a late night doesn't pull its own usual later.
         let others = days.filter { $0.date < night.date && $0.durationHours > 0 }
+            .map { (date: $0.date, sleep: SleepPosterModel.mainSleep($0)) }
         let otherTimes = others.map { day in
-            let sleep = SleepPosterModel.mainSleep(day)
-            return (
-                onset: sleep.start.flatMap { SleepPosterModel.minutes($0, night: day.date, timeZone: timeZone) },
-                wake: sleep.end.flatMap { SleepPosterModel.minutes($0, night: day.date, timeZone: timeZone) }
+            (
+                onset: day.sleep.start.flatMap { SleepPosterModel.minutes($0, night: day.date, timeZone: timeZone) },
+                wake: day.sleep.end.flatMap { SleepPosterModel.minutes($0, night: day.date, timeZone: timeZone) }
             )
         }
         usualOnset = SleepPosterModel.usual(otherTimes.compactMap(\.onset))
         usualWake = SleepPosterModel.usual(otherTimes.compactMap(\.wake))
 
-        let staged = others.filter { Self.stageTotal($0.stages) > 0 }
-        let total = Self.stageTotal(night.stages)
+        let staged = others.map(\.sleep.stages).filter { Self.stageTotal($0) > 0 }
+        let total = Self.stageTotal(main.stages)
         stages = total > 0 ? Self.stageOrder.map { stage in
-            let hours = stage.hours(in: night.stages)
+            let hours = stage.hours(in: main.stages)
             return Stage(
                 stage: stage,
                 minutes: SleepPosterModel.wholeMinutes(hours),
-                usual: SleepPosterModel.usualRange(staged.map { SleepPosterModel.wholeMinutes(stage.hours(in: $0.stages)) }),
+                usual: SleepPosterModel.usualRange(staged.map { SleepPosterModel.wholeMinutes(stage.hours(in: $0)) }),
                 share: Int((max(0, hours) / total * 100).rounded())
             )
         } : []
@@ -297,10 +354,13 @@ struct SleepPoster {
             wakes = Wakes(count: inside.count, longest: lengths.max() ?? 0, only: only)
         }
 
-        if let start, let onset, let usualOnset, onset - usualOnset >= Self.lateMinutes,
-           let usual = SleepPosterModel.date(usualOnset, night: night.date, timeZone: timeZone),
-           usual < start {
-            lateWindow = usual...start
+        var late: (minutes: Int, from: Date)?
+        if let start, let usual = usualOnset {
+            late = SleepPosterModel.lateness(start, usual: usual, night: night.date, timeZone: timeZone)
+        }
+        minutesLate = late?.minutes
+        if let late, let start, late.minutes >= Self.lateMinutes {
+            lateWindow = late.from...start
         } else {
             lateWindow = nil
         }
@@ -310,11 +370,9 @@ struct SleepPoster {
         SleepStage.allCases.reduce(0) { $0 + max(0, $1.hours(in: stages)) }
     }
 
-    /// Minutes past your usual time you fell asleep; negative when earlier.
-    var minutesLate: Int? {
-        guard let onset, let usualOnset else { return nil }
-        return onset - usualOnset
-    }
+    /// Real minutes past your usual time you fell asleep; negative when
+    /// earlier. It matches the clock except across a daylight saving change.
+    let minutesLate: Int?
 
     var isLate: Bool { (minutesLate ?? 0) >= Self.lateMinutes }
 
@@ -452,10 +510,23 @@ struct SleepFortnight: Equatable {
         let wake: Int?
         let asleepMinutes: Int?
         let isLate: Bool
+        /// Real minutes from falling asleep to waking.
+        var elapsed: Int? = nil
+
         /// Times that make a bar: both present, waking at least a minute later.
-        var hasSpan: Bool {
-            guard let onset, let wake else { return false }
-            return wake > onset
+        var hasSpan: Bool { onset != nil && wake != nil && (elapsed ?? 0) > 0 }
+
+        /// Where the bar ends: the wake time, or the real length of the
+        /// sleep when clocks went back and the wake reads earlier than onset.
+        var barEnd: Int? {
+            guard hasSpan, let onset, let wake, let elapsed else { return nil }
+            return wake > onset ? wake : onset + elapsed
+        }
+
+        /// The clock read earlier at waking than at falling asleep.
+        var clocksWentBack: Bool {
+            guard hasSpan, let onset, let wake else { return false }
+            return wake <= onset
         }
     }
 
@@ -476,8 +547,15 @@ struct SleepFortnight: Equatable {
             let onset = sleep.start.flatMap { SleepPosterModel.minutes($0, night: date, timeZone: timeZone) }
             let wake = sleep.end.flatMap { SleepPosterModel.minutes($0, night: date, timeZone: timeZone) }
             var late = false
-            if let onset, let usualOnset { late = onset - usualOnset >= SleepPoster.lateMinutes }
-            return Night(date: date, onset: onset, wake: wake, asleepMinutes: SleepPosterModel.wholeMinutes(day.durationHours), isLate: late)
+            if let start = sleep.start, let usualOnset,
+               let lateness = SleepPosterModel.lateness(start, usual: usualOnset, night: date, timeZone: timeZone) {
+                late = lateness.minutes >= SleepPoster.lateMinutes
+            }
+            var elapsed: Int?
+            if let start = sleep.start, let end = sleep.end {
+                elapsed = Int((end.timeIntervalSince(start) / 60).rounded(.down))
+            }
+            return Night(date: date, onset: onset, wake: wake, asleepMinutes: sleep.asleepMinutes, isLate: late, elapsed: elapsed)
         }
         self.usualOnset = usualOnset
         self.usualWake = usualWake
@@ -485,7 +563,14 @@ struct SleepFortnight: Equatable {
 
     var recorded: [Night] { nights.filter { $0.asleepMinutes != nil } }
     var hasSpans: Bool { nights.contains(where: \.hasSpan) }
-    var hasLate: Bool { nights.contains(where: \.isLate) }
+    /// Only late nights with a bar to color count for the legend.
+    var hasLate: Bool { nights.contains { $0.isLate && $0.hasSpan } }
+
+    /// Both usual times, waking after falling asleep.
+    private var usualSpan: (onset: Int, wake: Int)? {
+        guard let usualOnset, let usualWake, usualWake > usualOnset else { return nil }
+        return (usualOnset, usualWake)
+    }
 
     var averageAsleep: Int? {
         let values = recorded.compactMap(\.asleepMinutes)
@@ -510,8 +595,8 @@ struct SleepFortnight: Equatable {
 
     /// "Your usual 11:05 PM – 7:05 AM", or nil without both usual times.
     var usualLabel: String? {
-        guard let usualOnset, let usualWake else { return nil }
-        return "Your usual \(SleepPosterModel.clock(usualOnset)) – \(SleepPosterModel.clock(usualWake))"
+        guard let usual = usualSpan else { return nil }
+        return "Your usual \(SleepPosterModel.clock(usual.onset)) – \(SleepPosterModel.clock(usual.wake))"
     }
 
     /// Labels under the bars: the first night of each week, then the last night's weekday.
@@ -524,8 +609,8 @@ struct SleepFortnight: Equatable {
 
     var accessibilitySummary: String {
         var parts = ["When you slept, last \(nights.count) nights", "\(recorded.count) recorded"]
-        if let usualOnset, let usualWake {
-            parts.append("usually asleep \(SleepPosterModel.clock(usualOnset)) to \(SleepPosterModel.clock(usualWake))")
+        if let usual = usualSpan {
+            parts.append("usually asleep \(SleepPosterModel.clock(usual.onset)) to \(SleepPosterModel.clock(usual.wake))")
         }
         let late = nights.filter(\.isLate).count
         if late > 0 { parts.append("\(late) \(late == 1 ? "night" : "nights") 30 minutes or more later than usual") }
@@ -542,7 +627,8 @@ struct SleepFortnight: Equatable {
         recorded.map { night in
             var parts = [RecoveryDates.longDate(night.date)]
             if night.hasSpan, let onset = night.onset, let wake = night.wake {
-                parts.append("asleep \(SleepPosterModel.clock(onset)) to \(SleepPosterModel.clock(wake))")
+                parts.append("asleep \(SleepPosterModel.clock(onset)) to \(SleepPosterModel.clock(wake))"
+                    + (night.clocksWentBack ? " after the clocks went back" : ""))
             } else {
                 parts.append("no sleep times")
             }

@@ -131,7 +131,7 @@ struct SleepView: View {
         if hasNotices { notices.padding(.top, 16) }
 
         if let poster {
-            loaded(poster, days: days, today: today)
+            loaded(poster, days: days, today: today, scored: today.flatMap { $0.date == poster.night.date ? $0 : nil })
         } else if resource.value != nil {
             emptyState.padding(.top, 18)
         }
@@ -157,7 +157,10 @@ struct SleepView: View {
     }
 
     @ViewBuilder
-    private func loaded(_ poster: SleepPoster, days: [SleepDay], today: TodayDTO?) -> some View {
+    /// `scored` is today's score only when it's for the night on screen; the
+    /// stage rows ask about that night. Tonight's card asks about tonight, so
+    /// it takes today's score whichever night is shown.
+    private func loaded(_ poster: SleepPoster, days: [SleepDay], today: TodayDTO?, scored: TodayDTO?) -> some View {
         SleepNightBlock(poster: poster).padding(.top, 18)
 
         if !poster.stages.isEmpty {
@@ -172,10 +175,10 @@ struct SleepView: View {
                         tag: stage.tag, alarm: stage.isWorse,
                         caption: poster.caption(for: stage)
                     ) {
-                        if let today { openCoach(today: today, fromNumber: false) }
+                        if let scored { openCoach(today: scored, fromNumber: false) }
                     }
-                    // The coach needs today's score.
-                    .disabled(today == nil)
+                    // The coach needs the score for this night.
+                    .disabled(scored == nil)
                 }
                 PosterRule()
             }
