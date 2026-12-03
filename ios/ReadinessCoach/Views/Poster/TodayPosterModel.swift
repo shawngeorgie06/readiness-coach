@@ -132,6 +132,13 @@ struct TodayTrend: Equatable {
     var hasReadiness: Bool { days.contains { $0.readiness != nil } }
     var hasSleep: Bool { days.contains { $0.sleepHours != nil } }
 
+    /// A day without readiness falls between two days with it.
+    var readinessHasGaps: Bool {
+        guard let first = days.firstIndex(where: { $0.readiness != nil }),
+              let last = days.lastIndex(where: { $0.readiness != nil }) else { return false }
+        return days[first...last].contains { $0.readiness == nil }
+    }
+
     var sleepAverage: Double? {
         let values = days.compactMap(\.sleepHours)
         return values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)

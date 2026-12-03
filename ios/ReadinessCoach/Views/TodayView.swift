@@ -23,6 +23,9 @@ struct TodayView: View {
     @State private var healthRequestError: HealthAccessMessage?
     @State private var refreshCount = 0
     @State private var pillarJumps = 0
+    /// The day the chart last started a sync to unblock history, so it starts
+    /// at most one per day on its own; after that, Retry or a refresh does.
+    @State private var trendSyncDay: LocalDay?
 
     private let health = HealthKitService()
     /// The chart covers 28 days; the 30-day resources already back History.
@@ -160,9 +163,9 @@ struct TodayView: View {
     /// resources refetch with it, since a sync changes their days too.
     private func refresh() async {
         let result = await sync.syncNow(settings)
-        async let history = store.refresh(.history(days: Self.trendDays), force: true)
         async let sleep = store.refresh(.sleep(days: Self.trendDays), force: true)
-        _ = await (history, sleep)
+        if historyReady { await store.refresh(.history(days: Self.trendDays), force: true) }
+        _ = await sleep
         if result == .succeeded { refreshCount += 1 }
     }
 
@@ -226,9 +229,10 @@ struct TodayView: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, 18)
 
+        let chart = trend(endingOn: today.date)
         TodayTrendBlock(
-            trend: trend(endingOn: today.date),
-            state: trendState,
+            trend: chart,
+            state: trendState(chart),
             retry: { Task { await retryTrend() } },
             showHistory: { showHistory = true }
         )
@@ -316,34 +320,62 @@ struct TodayView: View {
         )
     }
 
-    private var trendState: TodayTrendBlock.State {
-        TodayTrendBlock.State(
-            history: store.history[Self.trendDays].map { ($0.value != nil, $0.error != nil) },
-            sleep: store.sleep[Self.trendDays].map { ($0.value != nil, $0.error != nil) }
+    private func trendState(_ trend: TodayTrend) -> TodayTrendBlock.State {
+        let history = store.history[Self.trendDays]
+        let sleep = store.sleep[Self.trendDays]
+        return TodayTrendBlock.State(
+            history: history.map { ($0.value != nil, trend.hasReadiness, $0.error != nil || historyBlocked) }
+                ?? (historyBlocked ? (false, false, true) : nil),
+            sleep: sleep.map { ($0.value != nil, trend.hasSleep, $0.error != nil) }
         )
     }
 
-    /// The chart refetches on a new day and after an upload (`dataVersion`).
-    /// History waits while a sync is running: the server stores the scores it
-    /// backfills, so fetching mid-upload would keep scores without the new samples.
+    /// History is safe to fetch once a sync today left no Health samples waiting
+    /// to upload and no sync is running: the server stores the scores it backfills, so an
+    /// earlier fetch would keep scores missing those samples.
+    private var historyReady: Bool {
+        !sync.isSyncing && sync.healthSettledDay == store.currentDay
+    }
+
+    /// The chart started a sync for today and its upload stopped part-way.
+    private var historyBlocked: Bool {
+        !sync.isSyncing && !historyReady && trendSyncDay == store.currentDay
+    }
+
+    /// The chart refetches on a new day, after an upload (`dataVersion`), and
+    /// when history becomes safe to fetch.
     private var trendTaskID: TrendTaskID {
         TrendTaskID(
             history: store.taskID(.history(days: Self.trendDays)),
             sleep: store.taskID(.sleep(days: Self.trendDays)),
             dataVersion: store.dataVersion,
-            canFetchHistory: sync.hasFinishedSync && !sync.isSyncing
+            historyReady: historyReady,
+            syncing: sync.isSyncing
         )
     }
 
     private func loadTrend(_ id: TrendTaskID) async {
         async let sleep = store.refresh(.sleep(days: Self.trendDays))
-        if id.canFetchHistory { await store.refresh(.history(days: Self.trendDays)) }
+        if id.historyReady {
+            await store.refresh(.history(days: Self.trendDays))
+        } else if !id.syncing, trendSyncDay != store.currentDay, settings.isReady {
+            // Launch before autoSync starts, or a new day while open: upload
+            // first. Joins a sync that's already starting.
+            trendSyncDay = store.currentDay
+            _ = await sync.syncNow(settings)
+        }
         _ = await sleep
     }
 
     private func retryTrend() async {
         async let sleep = store.refresh(.sleep(days: Self.trendDays), force: true)
-        if !sync.isSyncing { await store.refresh(.history(days: Self.trendDays), force: true) }
+        if historyReady {
+            await store.refresh(.history(days: Self.trendDays), force: true)
+        } else if !sync.isSyncing {
+            // History unblocks when this sync's upload finishes.
+            trendSyncDay = store.currentDay
+            _ = await sync.syncNow(settings)
+        }
         _ = await sleep
     }
 
@@ -393,7 +425,8 @@ private struct TrendTaskID: Hashable {
     let history: ResourceTaskID
     let sleep: ResourceTaskID
     let dataVersion: Int
-    let canFetchHistory: Bool
+    let historyReady: Bool
+    let syncing: Bool
 }
 
 private struct HealthAccessMessage: Identifiable {

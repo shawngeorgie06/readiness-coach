@@ -49,11 +49,17 @@ struct TodayTrendBlock: View {
         let isLoading: Bool
         let failed: Bool
 
-        /// Each series is nil before its first request.
-        init(history: (hasValue: Bool, hasError: Bool)?, sleep: (hasValue: Bool, hasError: Bool)?) {
+        /// Per series: whether a response has arrived, whether it gives the
+        /// chart anything to draw, and whether the last request failed. Nil
+        /// before the first request. A failed refresh counts as failed unless
+        /// the series still has something to draw.
+        init(
+            history: (loaded: Bool, hasPoints: Bool, hasError: Bool)?,
+            sleep: (loaded: Bool, hasPoints: Bool, hasError: Bool)?
+        ) {
             let series = [history, sleep]
-            isLoading = series.contains { $0 == nil || (!$0!.hasValue && !$0!.hasError) }
-            failed = series.contains { $0.map { !$0.hasValue && $0.hasError } ?? false }
+            isLoading = series.contains { $0.map { !$0.loaded && !$0.hasError } ?? true }
+            failed = series.contains { $0.map { $0.hasError && !$0.hasPoints } ?? false }
         }
     }
 
@@ -284,26 +290,48 @@ struct TodayTrendGeometry {
 struct TodayTrendChartDescriptor: AXChartDescriptorRepresentable {
     let trend: TodayTrend
 
+    /// One y axis, so one metric: readiness on 0–100 when there is any,
+    /// otherwise sleep in hours. The summary covers both.
     func makeChartDescriptor() -> AXChartDescriptor {
         let names = trend.days.map { TodayTrend.shortDate($0.date) }
-        let readiness = trend.days.enumerated().compactMap { index, day in
-            day.readiness.map { AXDataPoint(x: names[index], y: $0, label: "Readiness \(Int($0.rounded()))") }
-        }
-        let sleep = trend.days.enumerated().compactMap { index, day in
-            day.sleepHours.map { AXDataPoint(x: names[index], y: $0, label: "Sleep \(DurationFormat.long($0))") }
-        }
-        var series = [AXDataSeriesDescriptor(name: "Readiness", isContinuous: true, dataPoints: readiness)]
-        if !sleep.isEmpty {
-            series.append(AXDataSeriesDescriptor(name: "Sleep hours", isContinuous: false, dataPoints: sleep))
+        let series: AXDataSeriesDescriptor
+        let yAxis: AXNumericDataAxisDescriptor
+        if trend.hasReadiness {
+            let points = trend.days.enumerated().compactMap { index, day in
+                day.readiness.map { AXDataPoint(x: names[index], y: $0, label: "Readiness \(Int($0.rounded()))") }
+            }
+            // Missing days are gaps in the line; a continuous series would join them.
+            series = AXDataSeriesDescriptor(name: "Readiness", isContinuous: !trend.readinessHasGaps, dataPoints: points)
+            yAxis = AXNumericDataAxisDescriptor(title: "Readiness", range: 0...100, gridlinePositions: []) {
+                "\(Int($0.rounded()))"
+            }
+        } else {
+            let points = trend.days.enumerated().compactMap { index, day in
+                day.sleepHours.map { AXDataPoint(x: names[index], y: $0, label: "Sleep \(DurationFormat.long($0))") }
+            }
+            let top = max(trend.days.compactMap(\.sleepHours).max() ?? 0, 1).rounded(.up)
+            series = AXDataSeriesDescriptor(name: "Sleep", isContinuous: false, dataPoints: points)
+            yAxis = AXNumericDataAxisDescriptor(title: "Sleep hours", range: 0...top, gridlinePositions: []) {
+                DurationFormat.long($0)
+            }
         }
         return AXChartDescriptor(
             title: "Last four weeks",
             summary: trend.accessibilitySummary,
             xAxis: AXCategoricalDataAxisDescriptor(title: "Day", categoryOrder: names),
-            yAxis: AXNumericDataAxisDescriptor(title: "Value", range: 0...100, gridlinePositions: []) { "\(Int($0.rounded()))" },
+            yAxis: yAxis,
             additionalAxes: [],
-            series: series
+            series: [series]
         )
+    }
+
+    /// VoiceOver keeps the descriptor it built; refresh it when the chart redraws.
+    func updateChartDescriptor(_ descriptor: AXChartDescriptor) {
+        let current = makeChartDescriptor()
+        descriptor.summary = current.summary
+        descriptor.xAxis = current.xAxis
+        descriptor.yAxis = current.yAxis
+        descriptor.series = current.series
     }
 }
 

@@ -234,6 +234,7 @@ final class SyncServiceTests: XCTestCase {
 
         XCTAssertEqual(server.uploads.count, 2)
         XCTAssertEqual(outcome, .succeeded)
+        XCTAssertEqual(sync.healthSettledDay, store.currentDay, "history may now backfill today")
     }
 
     func testSyncWithNothingNewSucceeds() async {
@@ -243,6 +244,7 @@ final class SyncServiceTests: XCTestCase {
 
         XCTAssertEqual(server.uploads.count, 0)
         XCTAssertEqual(outcome, .succeeded)
+        XCTAssertEqual(sync.healthSettledDay, store.currentDay)
     }
 
     func testSyncWithoutHealthKitSucceeds() async {
@@ -277,6 +279,7 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertNil(sync.todayError, "Today itself refreshed")
         XCTAssertTrue(sync.healthUploadFailed)
         XCTAssertEqual(outcome, .failed)
+        XCTAssertNil(sync.healthSettledDay, "history waits for the rest of the upload")
     }
 
     func testHealthReadFailureBesideAFreshScoreFails() async {
@@ -303,6 +306,7 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertNil(sync.todayError, "Today itself refreshed")
         XCTAssertFalse(sync.healthUploadFailed)
         XCTAssertEqual(second, .failed)
+        XCTAssertEqual(sync.healthSettledDay, store.currentDay, "nothing was read, so nothing waits to upload")
     }
 
     func testSyncAfterAFailedOneSucceeds() async {
@@ -310,10 +314,12 @@ final class SyncServiceTests: XCTestCase {
         server.uploadsFail = true
         let first = await sync.syncNow(settings)
         XCTAssertEqual(first, .failed)
+        XCTAssertNil(sync.healthSettledDay)
 
         server.uploadsFail = false
         let second = await sync.syncNow(settings)
         XCTAssertEqual(second, .succeeded)
+        XCTAssertEqual(sync.healthSettledDay, store.currentDay, "the finished upload releases history")
     }
 
     func testAJoinedRunSharesTheRunsOwnOutcome() async {
@@ -385,6 +391,7 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertNil(sync.today)
         XCTAssertNil(sync.lastSyncSummary)
         XCTAssertFalse(sync.isSyncing)
+        XCTAssertNil(sync.healthSettledDay)
         XCTAssertNil(cache.load(.today, userId: "a", as: TodayDTO.self))
     }
 

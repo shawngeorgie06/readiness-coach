@@ -177,21 +177,30 @@ final class PosterTodayTests: XCTestCase {
 
     func testTrendStateSeparatesLoadingFromFailed() {
         typealias State = TodayTrendBlock.State
-        let notRequested = State(history: nil, sleep: (true, false))
+        let notRequested = State(history: nil, sleep: (true, true, false))
         XCTAssertTrue(notRequested.isLoading)
         XCTAssertFalse(notRequested.failed)
 
-        let failed = State(history: (false, true), sleep: (true, false))
+        let failed = State(history: (false, false, true), sleep: (true, true, false))
         XCTAssertFalse(failed.isLoading)
         XCTAssertTrue(failed.failed)
 
-        // A failed refresh that still has an older value shows the value.
-        let stale = State(history: (true, true), sleep: (true, false))
+        // A failed refresh that still has older points shows them.
+        let stale = State(history: (true, true, true), sleep: (true, true, false))
         XCTAssertFalse(stale.isLoading)
         XCTAssertFalse(stale.failed)
+
+        // A cached response with nothing to draw doesn't hide the failure.
+        let emptyStale = State(history: (true, false, true), sleep: (true, false, false))
+        XCTAssertTrue(emptyStale.failed)
+
+        // Loaded and empty, with no failure: the empty message, not loading.
+        let empty = State(history: (true, false, false), sleep: (true, false, false))
+        XCTAssertFalse(empty.isLoading)
+        XCTAssertFalse(empty.failed)
     }
 
-    func testChartDescriptorListsEachDatedDay() {
+    func testChartDescriptorDescribesReadinessWithGaps() {
         let trend = TodayTrend(
             endingOn: "2026-03-03",
             history: [point("2026-03-01", 60), point("2026-03-03", 70)],
@@ -199,9 +208,35 @@ final class PosterTodayTests: XCTestCase {
             length: 3
         )
         let descriptor = TodayTrendChartDescriptor(trend: trend).makeChartDescriptor()
-        XCTAssertEqual(descriptor.series.map(\.name), ["Readiness", "Sleep hours"])
+        XCTAssertEqual(descriptor.series.map(\.name), ["Readiness"])
         XCTAssertEqual(descriptor.series[0].dataPoints.map(\.label), ["Readiness 60", "Readiness 70"])
-        XCTAssertEqual(descriptor.series[1].dataPoints.map(\.label), ["Sleep 7 hr 30 min"])
+        XCTAssertFalse(descriptor.series[0].isContinuous, "Mar 2 has no score; the line has a gap")
+        XCTAssertEqual(descriptor.yAxis?.range, 0...100)
+
+        let unbroken = TodayTrend(
+            endingOn: "2026-03-02", history: [point("2026-03-01", 60), point("2026-03-02", 70)], sleep: nil, length: 3
+        )
+        XCTAssertTrue(TodayTrendChartDescriptor(trend: unbroken).makeChartDescriptor().series[0].isContinuous)
+    }
+
+    func testSleepOnlyChartDescriptorUsesHours() {
+        let trend = TodayTrend(
+            endingOn: "2026-03-02", history: [], sleep: [night("2026-03-01", 6), night("2026-03-02", 7.5)], length: 2
+        )
+        let descriptor = TodayTrendChartDescriptor(trend: trend).makeChartDescriptor()
+        XCTAssertEqual(descriptor.series.map(\.name), ["Sleep"])
+        XCTAssertEqual(descriptor.series[0].dataPoints.map(\.label), ["Sleep 6 hours", "Sleep 7 hr 30 min"])
+        XCTAssertEqual(descriptor.yAxis?.title, "Sleep hours")
+        XCTAssertEqual(descriptor.yAxis?.range, 0...8)
+    }
+
+    func testChartDescriptorUpdatesInPlace() {
+        let old = TodayTrend(endingOn: "2026-03-02", history: [point("2026-03-02", 40)], sleep: nil, length: 2)
+        let new = TodayTrend(endingOn: "2026-03-03", history: [point("2026-03-03", 80)], sleep: nil, length: 2)
+        let descriptor = TodayTrendChartDescriptor(trend: old).makeChartDescriptor()
+        TodayTrendChartDescriptor(trend: new).updateChartDescriptor(descriptor)
+        XCTAssertEqual(descriptor.series[0].dataPoints.map(\.label), ["Readiness 80"])
+        XCTAssertEqual(descriptor.summary, new.accessibilitySummary)
     }
 
     // MARK: Shared components
