@@ -81,7 +81,7 @@ enum StatusItem: Equatable, Identifiable {
     }
 
     /// The title colour: the same, except warnings use `warnText`, since tomato
-    /// type on cream is too faint to read.
+    /// type would be harder to read on the paper surface.
     func textColor(_ tones: InkTones) -> Color {
         switch self {
         case .healthAccess, .healthCheck, .aging: return color(tones)

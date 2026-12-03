@@ -52,7 +52,17 @@ final class PaletteContrastTests: XCTestCase {
     func testPillarMarksHaveContrastAgainstSurface() {
         for style: UIUserInterfaceStyle in [.light, .dark] {
             for pillar in Pillar.allCases {
-                XCTAssertGreaterThanOrEqual(contrast(pillar.color, Palette.surface, style: style), 3)
+                for surface in [Palette.surface, Palette.surfaceHi] {
+                    XCTAssertGreaterThanOrEqual(contrast(pillar.color, surface, style: style), 3)
+                }
+            }
+        }
+    }
+
+    func testDarkSleepStageMarksHaveContrast() {
+        for stage in SleepStage.allCases {
+            for surface in [Palette.surface, Palette.surfaceHi] {
+                XCTAssertGreaterThanOrEqual(contrast(stage.color, surface, style: .dark), 3)
             }
         }
     }

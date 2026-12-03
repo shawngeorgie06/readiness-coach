@@ -63,13 +63,13 @@ enum SleepStage: String, CaseIterable, Identifiable {
     }
 
     /// Lighter means lighter sleep; Awake is the only warm colour. Marks only:
-    /// stage names are always printed in white or grey beside them.
+    /// stage names use the regular text colors beside the marks.
     var color: Color {
         switch self {
         case .awake: return Color(hex: 0xF5A35C)
         case .rem: return Color(hex: 0x7DD3FC)
         case .core: return Color(hex: 0x3F7FE8)
-        case .deep: return Color(hex: 0x6A4BD8)
+        case .deep: return Color.adaptive(light: 0x6A4BD8, dark: 0x9D83FF)
         }
     }
 

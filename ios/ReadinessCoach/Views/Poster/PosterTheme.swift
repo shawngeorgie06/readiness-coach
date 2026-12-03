@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The Poster redesign (docs/design/poster): cream paper, ink type, one cobalt
+/// The Poster redesign (docs/design/poster): paper, ink type, one cobalt
 /// chart block and tomato for what needs attention.
 enum Poster {
     static let paper = Color.adaptive(light: 0xFDF6EC, dark: 0x17171C)
@@ -11,7 +11,7 @@ enum Poster {
     static let onTomato = Color(hex: 0x101014)
     static let cobalt = Color(hex: 0x2E4BFF)
     static let tomato = Color(hex: 0xFF4D2E)
-    /// Captions and supporting copy on cream.
+    /// Captions and supporting copy on paper.
     static let inkSoft = Color.adaptive(light: 0x4A4A52, dark: 0xC9C3BB)
     /// Inactive tab labels.
     static let inkMuted = Color.adaptive(light: 0x6A6A72, dark: 0xAAA4A0)
@@ -57,7 +57,7 @@ struct InkTones: Equatable {
     var accent: Color
     var rule: Color
     var warn: Color
-    /// Warning text; on cream it is ink, with only the icon in tomato.
+    /// Warning text uses ink, with the icon in tomato.
     var warnText: Color
     /// Skeleton placeholders.
     var track: Color
@@ -217,7 +217,7 @@ struct PosterButtonStyle: ButtonStyle {
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(isEnabled ? Poster.ink : Poster.inkMuted, lineWidth: Poster.border))
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isEnabled ? Poster.ink : .clear)
+                    .fill(isEnabled ? Poster.onTomato : .clear)
                     .offset(x: pressed ? 1 : 5, y: pressed ? 1 : 5)
             )
             .offset(x: pressed ? 4 : 0, y: pressed ? 4 : 0)
