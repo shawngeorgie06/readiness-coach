@@ -37,7 +37,6 @@ struct RootView: View {
             }
         }
         .tint(Palette.accent)
-        .preferredColorScheme(.light)
     }
 }
 

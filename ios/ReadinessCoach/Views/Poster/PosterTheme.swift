@@ -1,16 +1,20 @@
 import SwiftUI
 
-/// The Poster redesign (docs/design/poster): cream paper, ink type, one cobalt
+/// The Poster redesign (docs/design/poster): paper, ink type, one cobalt
 /// chart block and tomato for what needs attention.
 enum Poster {
-    static let cream = Color(hex: 0xFDF6EC)
-    static let ink = Color(hex: 0x101014)
+    static let paper = Color.adaptive(light: 0xFDF6EC, dark: 0x17171C)
+    static let ink = Color.adaptive(light: 0x101014, dark: 0xFDF6EC)
+
+    // Brand fills retain their contrast as the surrounding paper changes.
+    static let onCobalt = Color(hex: 0xFDF6EC)
+    static let onTomato = Color(hex: 0x101014)
     static let cobalt = Color(hex: 0x2E4BFF)
     static let tomato = Color(hex: 0xFF4D2E)
-    /// Captions and supporting copy on cream.
-    static let inkSoft = Color(hex: 0x4A4A52)
+    /// Captions and supporting copy on paper.
+    static let inkSoft = Color.adaptive(light: 0x4A4A52, dark: 0xC9C3BB)
     /// Inactive tab labels.
-    static let inkMuted = Color(hex: 0x6A6A72)
+    static let inkMuted = Color.adaptive(light: 0x6A6A72, dark: 0xAAA4A0)
 
     /// Heavy outline on blocks, cards, tags and the main button.
     static let border: CGFloat = 2.5
@@ -53,7 +57,7 @@ struct InkTones: Equatable {
     var accent: Color
     var rule: Color
     var warn: Color
-    /// Warning text; on cream it is ink, with only the icon in tomato.
+    /// Warning text uses ink, with the icon in tomato.
     var warnText: Color
     /// Skeleton placeholders.
     var track: Color
@@ -123,7 +127,7 @@ struct PosterHeadline: View {
             line(lead)
             Text(highlight.uppercased())
                 .font(PosterFont.display(size, relativeTo: .largeTitle))
-                .foregroundStyle(Poster.ink)
+                .foregroundStyle(Poster.onTomato)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
                 .padding(.horizontal, 8)
@@ -166,7 +170,7 @@ struct PosterSticker: View {
             Text(bottom.uppercased()).font(PosterFont.text(9, .extraBold, relativeTo: .caption2)).tracking(0.6)
                 .lineLimit(1).minimumScaleFactor(0.4)
         }
-        .foregroundStyle(Poster.cream)
+        .foregroundStyle(Poster.onCobalt)
         // The labels sit near the top and bottom of the disc, where it is narrowest.
         .frame(maxWidth: size * 0.66, maxHeight: size * 0.8)
         .frame(width: size, height: size)
@@ -188,7 +192,7 @@ struct PosterTag: View {
         Text(text.uppercased())
             .font(PosterFont.text(9.5, .extraBold, relativeTo: .caption2))
             .tracking(0.6)
-            .foregroundStyle(Poster.ink)
+            .foregroundStyle(alarm ? Poster.onTomato : Poster.ink)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
             .background(alarm ? Poster.tomato : Color.clear, in: Capsule())
@@ -204,7 +208,7 @@ struct PosterButtonStyle: ButtonStyle {
         let pressed = configuration.isPressed
         configuration.label
             .font(PosterFont.text(16, .black, relativeTo: .headline))
-            .foregroundStyle(isEnabled ? Poster.ink : Poster.inkMuted)
+            .foregroundStyle(isEnabled ? Poster.onTomato : Poster.inkMuted)
             .multilineTextAlignment(.center)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
@@ -213,7 +217,7 @@ struct PosterButtonStyle: ButtonStyle {
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(isEnabled ? Poster.ink : Poster.inkMuted, lineWidth: Poster.border))
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(isEnabled ? Poster.ink : .clear)
+                    .fill(isEnabled ? Poster.onTomato : .clear)
                     .offset(x: pressed ? 1 : 5, y: pressed ? 1 : 5)
             )
             .offset(x: pressed ? 4 : 0, y: pressed ? 4 : 0)
@@ -272,7 +276,7 @@ extension View {
     func posterCard() -> some View {
         padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Poster.cream, in: RoundedRectangle(cornerRadius: Poster.radius, style: .continuous))
+            .background(Poster.paper, in: RoundedRectangle(cornerRadius: Poster.radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Poster.radius, style: .continuous).strokeBorder(Poster.ink, lineWidth: Poster.border))
     }
 

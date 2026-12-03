@@ -29,7 +29,7 @@ struct PosterTabBar: View {
             }
         }
         .padding(.top, 4)
-        .background(Poster.cream.ignoresSafeArea(edges: .bottom))
+        .background(Poster.paper.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) {
             Rectangle()
                 .fill(Poster.ink)

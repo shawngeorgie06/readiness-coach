@@ -70,7 +70,7 @@ struct TodayTrendBlock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PosterLabel("Last four weeks", color: Poster.cream)
+            PosterLabel("Last four weeks", color: Poster.onCobalt)
             if trend.hasData {
                 legend.padding(.top, 6)
                 VStack(alignment: .leading, spacing: 6) {
@@ -91,7 +91,7 @@ struct TodayTrendBlock: View {
             HStack {
                 Spacer()
                 Button("History →", action: showHistory)
-                    .buttonStyle(PosterLinkStyle(color: Poster.cream))
+                    .buttonStyle(PosterLinkStyle(color: Poster.onCobalt))
                     .accessibilityLabel("Readiness history")
             }
             // The link keeps its 44pt target; the block's padding absorbs the slack.
@@ -103,7 +103,7 @@ struct TodayTrendBlock: View {
     private func message(_ text: String) -> some View {
         Text(text)
             .font(PosterFont.text(14, .medium))
-            .foregroundStyle(Poster.cream)
+            .foregroundStyle(Poster.onCobalt)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, 10)
     }
@@ -113,7 +113,7 @@ struct TodayTrendBlock: View {
             message(text)
         } trailing: {
             Button("Retry", action: retry)
-                .buttonStyle(PosterLinkStyle(color: Poster.cream))
+                .buttonStyle(PosterLinkStyle(color: Poster.onCobalt))
                 .accessibilityLabel("Retry loading the chart")
         }
     }
@@ -124,27 +124,27 @@ struct TodayTrendBlock: View {
             VStack(alignment: .leading, spacing: 4) { legendItems }
         }
         .font(PosterFont.text(11, .bold, relativeTo: .caption))
-        .foregroundStyle(Poster.cream)
+        .foregroundStyle(Poster.onCobalt)
         .accessibilityHidden(true)
     }
 
     @ViewBuilder private var legendItems: some View {
         if trend.hasReadiness {
             legendItem("Readiness") {
-                Capsule().fill(Poster.cream).frame(width: 14, height: 2.5)
+                Capsule().fill(Poster.onCobalt).frame(width: 14, height: 2.5)
             }
         }
         if trend.hasSleep {
             legendItem("Sleep") {
                 RoundedRectangle(cornerRadius: 2)
-                    .fill(Poster.cream)
-                    .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Poster.ink, lineWidth: 1.5))
+                    .fill(Poster.onCobalt)
+                    .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Poster.onTomato, lineWidth: 1.5))
                     .frame(width: 8, height: 10)
             }
         }
         if let average = trend.sleepAverage {
             legendItem("avg \(DurationFormat.short(average))") {
-                DashedLine().stroke(Poster.cream, style: StrokeStyle(lineWidth: 1.5, dash: [2, 3])).frame(width: 12, height: 1.5)
+                DashedLine().stroke(Poster.onCobalt, style: StrokeStyle(lineWidth: 1.5, dash: [2, 3])).frame(width: 12, height: 1.5)
             }
         }
     }
@@ -158,7 +158,7 @@ struct TodayTrendBlock: View {
 
     private var dashedRule: some View {
         DashedLine()
-            .stroke(Poster.cream, style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
+            .stroke(Poster.onCobalt, style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
             .frame(height: 2)
             .accessibilityHidden(true)
     }
@@ -187,33 +187,33 @@ struct TodayTrendChart: View {
                 var line = Path()
                 line.move(to: CGPoint(x: 0, y: average))
                 line.addLine(to: CGPoint(x: size.width, y: average))
-                context.stroke(line, with: .color(Poster.cream.opacity(0.55)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                context.stroke(line, with: .color(Poster.onCobalt.opacity(0.55)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
             }
 
             for bar in geometry.bars {
                 let shape = Path(roundedRect: bar.rect, cornerRadius: 2)
-                context.fill(shape, with: .color(bar.isLast ? Poster.tomato : Poster.cream))
-                context.stroke(shape, with: .color(Poster.ink), lineWidth: 1.5)
+                context.fill(shape, with: .color(bar.isLast ? Poster.tomato : Poster.onCobalt))
+                context.stroke(shape, with: .color(Poster.onTomato), lineWidth: 1.5)
             }
 
             for run in geometry.readinessRuns {
                 if run.count == 1, let point = run.first {
                     let dot = Path(ellipseIn: CGRect(x: point.x - 2, y: point.y - 2, width: 4, height: 4))
-                    context.fill(dot, with: .color(Poster.cream))
+                    context.fill(dot, with: .color(Poster.onCobalt))
                 } else {
                     var line = Path()
                     line.addLines(run)
-                    context.stroke(line, with: .color(Poster.cream), style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
+                    context.stroke(line, with: .color(Poster.onCobalt), style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
                 }
             }
 
             if let end = geometry.readinessEnd, let value = trend.days.last?.readiness {
                 let dot = Path(ellipseIn: CGRect(x: end.x - 5, y: end.y - 5, width: 10, height: 10))
                 context.fill(dot, with: .color(Poster.tomato))
-                context.stroke(dot, with: .color(Poster.ink), lineWidth: 1.5)
+                context.stroke(dot, with: .color(Poster.onTomato), lineWidth: 1.5)
                 let label = Text("\(Int(value.rounded()))")
                     .font(PosterFont.display(13, relativeTo: .caption))
-                    .foregroundColor(Poster.cream)
+                    .foregroundColor(Poster.onCobalt)
                 context.draw(label, at: CGPoint(x: end.x - 9, y: end.y), anchor: .trailing)
             }
         }
@@ -346,7 +346,7 @@ private struct TodayTrendAxis: View {
                 let isLast = label.index == trend.days.count - 1
                 Text(label.text)
                     .font(PosterFont.text(10, .extraBold, relativeTo: .caption2))
-                    .foregroundStyle(Poster.cream)
+                    .foregroundStyle(Poster.onCobalt)
                     .lineLimit(1)
                     .fixedSize()
                     .frame(width: isLast ? proxy.size.width : nil, alignment: isLast ? .trailing : .leading)
