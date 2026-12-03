@@ -4,28 +4,47 @@ import XCTest
 final class PosterRecoveryTests: XCTestCase {
     // MARK: Copy
 
-    func testHeadlineFollowsTheScoreBand() {
-        XCTAssertEqual(RecoveryPosterModel.headline(score: 82).highlight, "fresh")
-        XCTAssertEqual(RecoveryPosterModel.headline(score: 60).highlight, "steady")
-        XCTAssertEqual(RecoveryPosterModel.headline(score: 44).highlight, "tired")
+    func testHeadlineFollowsTheScoreBandAndNamesAnEarlierScoredDay() {
+        XCTAssertEqual(RecoveryPosterModel.headline(score: 82, scoredDay: "2026-10-24", currentDay: "2026-10-24").highlight, "fresh")
+        XCTAssertEqual(RecoveryPosterModel.headline(score: 60, scoredDay: "2026-10-24", currentDay: "2026-10-24").highlight, "steady")
+        let today = RecoveryPosterModel.headline(score: 44, scoredDay: "2026-10-24", currentDay: "2026-10-24")
+        XCTAssertEqual([today.lead, today.highlight, today.tail], ["Heart's", "tired", "today."])
+        let pending = RecoveryPosterModel.headline(score: 44, scoredDay: "2026-10-23", currentDay: "2026-10-24")
+        XCTAssertEqual([pending.lead, pending.highlight, pending.tail], ["Heart was", "tired", "yesterday."])
+        XCTAssertEqual(RecoveryPosterModel.headline(score: 44, scoredDay: "2026-10-21", currentDay: "2026-10-24").tail, "on Oct 21.")
     }
 
-    func testLedeUsesDriverDetailThenTextAndFallsBackToTheSummary() {
-        let t = today(drivers: [
-            Driver(text: "HRV low", detail: " HRV is under your usual range. "),
-            Driver(text: "Resting HR up.", detail: nil),
-            Driver(text: "  ", detail: nil),
-        ])
-        XCTAssertEqual(RecoveryPosterModel.lede(t), "HRV is under your usual range. Resting HR up.")
-        XCTAssertEqual(RecoveryPosterModel.lede(today(drivers: [])), Pillar.recovery.summary + ".")
+    func testCoachQuestionNamesTheScoredDay() {
+        let scored = today(drivers: [])
+        XCTAssertEqual(RecoveryPosterModel.coachQuestion(scored, currentDay: "2026-10-24"), "Why is my recovery 44 today?")
+        XCTAssertEqual(RecoveryPosterModel.coachQuestion(scored, currentDay: "2026-10-25"), "Why was my recovery 44 yesterday?")
+        XCTAssertNil(RecoveryPosterModel.dayName("2026-10-24", currentDay: "2026-10-24"))
+        XCTAssertEqual(RecoveryPosterModel.dayName("2026-10-20", currentDay: "2026-10-24"), "Oct 20")
     }
 
-    func testStreakTitleNeedsTwoDaysAndCapsAtAWeek() {
+    func testLedeComesFromMeasuredReadingsNotServerDrivers() {
+        // The server's stand-in when HRV is missing: "HRV is 0ms vs ... 1ms".
+        var t = today(drivers: [Driver(text: "HRV 0ms", detail: "Heart-rate variability is 0ms vs your 30-day average of 1ms (-100%).")])
+        t.baselines = baselines(
+            hrv: baseline(today: 41, band: (48, 55), position: .below),
+            restingHr: baseline(today: 58, band: (55, 61), position: .within)
+        )
+        XCTAssertEqual(RecoveryPosterModel.lede(t), "HRV is 41 ms, under your usual 48–55. Resting heart rate is 58 bpm, within your usual 55–61.")
+        t.baselines = baselines(restingHr: baseline(today: 66, band: (55, 61), position: .above))
+        XCTAssertEqual(RecoveryPosterModel.lede(t), "No HRV reading yet. Resting heart rate is 66 bpm, over your usual 55–61.")
+        t.baselines = baselines(hrv: baseline(today: 52, band: nil, position: nil))
+        XCTAssertEqual(RecoveryPosterModel.lede(t), "HRV is 52 ms. No resting heart rate reading yet.")
+        t.baselines = baselines()
+        XCTAssertEqual(RecoveryPosterModel.lede(t), "No HRV or resting heart rate reading for this score yet.")
+        XCTAssertEqual(RecoveryPosterModel.lede(today(drivers: [])), Pillar.recovery.summary + ".", "no baselines, no numbers")
+    }
+
+    func testStreakTitleNeedsTwoDays() {
         XCTAssertNil(RecoveryPosterModel.streakTitle(0))
         XCTAssertNil(RecoveryPosterModel.streakTitle(1))
         XCTAssertEqual(RecoveryPosterModel.streakTitle(2), "Two days off your usual.")
-        XCTAssertEqual(RecoveryPosterModel.streakTitle(6), "Six days off your usual.")
-        XCTAssertEqual(RecoveryPosterModel.streakTitle(7), "All week off your usual.")
+        XCTAssertEqual(RecoveryPosterModel.streakTitle(9), "Nine days off your usual.")
+        XCTAssertEqual(RecoveryPosterModel.streakTitle(12), "12 days off your usual.")
     }
 
     // MARK: Readings
@@ -61,6 +80,14 @@ final class PosterRecoveryTests: XCTestCase {
         XCTAssertFalse(readings.isOff(on: "2026-10-24"))
         XCTAssertTrue(readings.isOff(on: "2026-10-23"), "past days use today's band")
         XCTAssertFalse(readings.isOff(on: "2026-10-22"), "no reading is never off")
+    }
+
+    func testTheServersCallOnlyCoversTheReadingItScored() {
+        // /today scored a 40 ms UTC-morning reading; the local day's latest is 60.
+        let rows = [row("hrv_sdnn", "2026-10-24", avg: 50, latest: 60)]
+        let baselines = baselines(hrv: baseline(today: 40, band: (48, 55), position: .below))
+        let readings = RecoveryReadings(metric: .hrv, rows: rows, baselines: baselines, scoredDay: "2026-10-24")
+        XCTAssertFalse(readings.isOff(on: "2026-10-24"), "60 ms is judged against the band")
     }
 
     func testWithoutABandNothingIsOffButTheScoredDay() {
@@ -123,10 +150,22 @@ final class PosterRecoveryTests: XCTestCase {
         let band = try! XCTUnwrap(geometry.band)
         XCTAssertLessThan(band.minY, band.maxY)
         XCTAssertEqual(geometry.bandLabels.map(\.text), ["55", "48"])
+        XCTAssertEqual(geometry.bandLabels.map(\.anchor), [.trailing, .trailing])
         XCTAssertLessThanOrEqual(band.maxX, 330 - RecoveryTrendGeometry.labelLane)
         // Off days sit under the band for HRV.
         XCTAssertGreaterThan(geometry.end!.y, band.maxY)
         XCTAssertTrue(geometry.endLabelBelow)
+    }
+
+    func testTightBandPushesItsLabelsApart() {
+        let rows = [row("hrv_sdnn", "2026-10-23", avg: 18), row("hrv_sdnn", "2026-10-24", avg: 180)]
+        let readings = RecoveryReadings(
+            metric: .hrv, rows: rows,
+            baselines: baselines(hrv: baseline(today: 180, band: (48, 55), position: .above)),
+            scoredDay: "2026-10-24"
+        )
+        let geometry = RecoveryTrendGeometry(trend: RecoveryTrend(readings: readings, endingOn: "2026-10-24"), size: CGSize(width: 330, height: 132))
+        XCTAssertEqual(geometry.bandLabels.map(\.anchor), [.bottomTrailing, .topTrailing])
     }
 
     // MARK: Week
@@ -159,6 +198,15 @@ final class PosterRecoveryTests: XCTestCase {
         let hrv = RecoveryReadings(metric: .hrv, rows: rows, baselines: baselines(hrv: baseline(today: 40, band: (48, 55), position: .below)), scoredDay: "2026-10-24")
         let rhr = RecoveryReadings(metric: .restingHr, rows: [], baselines: nil, scoredDay: nil)
         XCTAssertEqual(RecoveryWeekRow.streak(RecoveryWeekRow.week(hrv: hrv, restingHr: rhr, endingOn: "2026-10-24")), 2)
+    }
+
+    func testStreakRunsPastTheWeek() {
+        let dates = TodayTrend.dates(endingOn: "2026-10-23", count: 9)
+        let rows = dates.map { row("hrv_sdnn", $0, avg: 40) }
+        let hrv = RecoveryReadings(metric: .hrv, rows: rows, baselines: baselines(hrv: baseline(today: nil, band: (48, 55), position: nil)), scoredDay: "2026-10-24")
+        let rhr = RecoveryReadings(metric: .restingHr, rows: [], baselines: nil, scoredDay: nil)
+        XCTAssertEqual(RecoveryWeekRow.streak(RecoveryWeekRow.week(hrv: hrv, restingHr: rhr, endingOn: "2026-10-24")), 6, "the table alone")
+        XCTAssertEqual(RecoveryWeekRow.streak(hrv: hrv, restingHr: rhr, endingOn: "2026-10-24"), 9)
     }
 
     // MARK: Heart range

@@ -11,7 +11,7 @@ struct RecoveryPosterHead: View {
 
     var body: some View {
         let score = Pillar.recovery.score(in: today.pillars).score
-        let words = RecoveryPosterModel.headline(score: score)
+        let words = RecoveryPosterModel.headline(score: score, scoredDay: today.date, currentDay: currentDay)
         let head = PillarHeadModel(pillar: .recovery, today: today, currentDay: currentDay)
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
@@ -25,7 +25,7 @@ struct RecoveryPosterHead: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(head.hasCaveat ? "Recovery \(Int(score.rounded())) of 100. \(head.note)." : "Recovery \(Int(score.rounded())) of 100")
-                .accessibilityHint("Asks the coach about today's recovery")
+                .accessibilityHint("Asks the coach about this recovery score")
             }
             if head.hasCaveat {
                 Label(head.note, systemImage: "exclamationmark.circle")
@@ -189,7 +189,7 @@ struct RecoveryTrendChart: View {
                 let text = Text(label.text)
                     .font(PosterFont.text(10, .extraBold, relativeTo: .caption2))
                     .foregroundColor(Poster.onCobalt)
-                context.draw(text, at: CGPoint(x: size.width, y: label.y), anchor: .trailing)
+                context.draw(text, at: CGPoint(x: size.width, y: label.y), anchor: label.anchor)
             }
 
             for run in geometry.runs {
@@ -236,6 +236,9 @@ struct RecoveryTrendGeometry {
     struct BandLabel: Equatable {
         let text: String
         let y: CGFloat
+        /// Centred on its rule, or pushed outside the band when the two rules
+        /// are too close for both labels.
+        let anchor: UnitPoint
     }
 
     let runs: [[CGPoint]]
@@ -255,6 +258,8 @@ struct RecoveryTrendGeometry {
     static let labelLane: CGFloat = 34
     /// Room above and below the line for the end label.
     static let verticalPad: CGFloat = 22
+    /// Rules closer than this push their labels apart.
+    static let bandLabelGap: CGFloat = 14
 
     init(trend: RecoveryTrend, size: CGSize) {
         let count = max(trend.days.count, 1)
@@ -285,9 +290,10 @@ struct RecoveryTrendGeometry {
         if let range = trend.band {
             let highY = y(range.high), lowY = y(range.low)
             band = CGRect(x: 0, y: highY, width: Self.inset + plotWidth, height: lowY - highY)
+            let tight = lowY - highY < Self.bandLabelGap
             bandLabels = [
-                BandLabel(text: trend.metric.vital.format(range.high), y: highY),
-                BandLabel(text: trend.metric.vital.format(range.low), y: lowY),
+                BandLabel(text: trend.metric.vital.format(range.high), y: highY, anchor: tight ? .bottomTrailing : .trailing),
+                BandLabel(text: trend.metric.vital.format(range.low), y: lowY, anchor: tight ? .topTrailing : .trailing),
             ]
         } else {
             band = nil
@@ -375,8 +381,21 @@ struct RecoveryWeekTable: View {
     @ScaledMetric(relativeTo: .body) private var restingWidth: CGFloat = 104
 
     var body: some View {
+        if typeSize.isAccessibilitySize {
+            table(stacked: true)
+        } else {
+            // Stacks when the weekday, its Today tag and both columns don't
+            // fit on one line, as at the largest standard sizes on a narrow phone.
+            ViewThatFits(in: .horizontal) {
+                table(stacked: false)
+                table(stacked: true)
+            }
+        }
+    }
+
+    private func table(stacked: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !typeSize.isAccessibilitySize {
+            if !stacked {
                 HStack(spacing: 0) {
                     Spacer(minLength: 0)
                     header("HRV").frame(width: hrvWidth, alignment: .leading)
@@ -386,7 +405,7 @@ struct RecoveryWeekTable: View {
                 .accessibilityHidden(true)
             }
             ForEach(rows) { row in
-                rowView(row)
+                rowView(row, stacked: stacked)
                     .overlay(alignment: .top) { PosterRule() }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(row.accessibilityLabel)
@@ -406,8 +425,8 @@ struct RecoveryWeekTable: View {
     }
 
     @ViewBuilder
-    private func rowView(_ row: RecoveryWeekRow) -> some View {
-        if typeSize.isAccessibilitySize {
+    private func rowView(_ row: RecoveryWeekRow, stacked: Bool) -> some View {
+        if stacked {
             VStack(alignment: .leading, spacing: 6) {
                 day(row)
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {

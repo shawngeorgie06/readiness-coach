@@ -32,7 +32,7 @@ struct BodyView: View {
                 .padding(.horizontal, Space.margin)
                 .padding(.bottom, 24)
             }
-            .refreshable { await refresh() }
+            .refreshable { await refreshAll() }
             .scrollContentBackground(.hidden)
             .background(Poster.paper.ignoresSafeArea())
             .environment(\.inkTones, .poster)
@@ -79,7 +79,8 @@ struct BodyView: View {
         if await store.refresh(.body, force: true) { refreshCount += 1 }
     }
 
-    /// After the coach asks for fresh numbers: today's score and the body rows.
+    /// Today's score and band with the body rows, so a pull never pairs new
+    /// readings with an old score.
     private func refreshAll() async {
         async let today = store.refresh(.today, force: true)
         await refresh()
@@ -176,7 +177,12 @@ struct BodyView: View {
                 endingOn: store.currentDay.date
             )
             if week.contains(where: \.hasReading) {
-                if let title = RecoveryPosterModel.streakTitle(RecoveryWeekRow.streak(week)) {
+                let streak = RecoveryWeekRow.streak(
+                    hrv: readings(.hrv, rows: rows, today: today),
+                    restingHr: readings(.restingHr, rows: rows, today: today),
+                    endingOn: store.currentDay.date
+                )
+                if let title = RecoveryPosterModel.streakTitle(streak) {
                     Text(title.uppercased())
                         .font(PosterFont.display(40, relativeTo: .largeTitle))
                         .foregroundStyle(Poster.ink)
@@ -221,7 +227,8 @@ struct BodyView: View {
     /// yesterday's heart-rate range. Every row asks the coach about recovery.
     private func compared(rows: [BodyDaily], today: TodayDTO) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            PosterLabel("Compared with your normal")
+            PosterLabel(RecoveryPosterModel.dayName(today.date, currentDay: store.currentDay.date)
+                .map { "Compared with your normal · \($0)" } ?? "Compared with your normal")
                 .accessibilityAddTraits(.isHeader)
                 .padding(.bottom, 6)
             if let baselines = today.baselines {
@@ -264,7 +271,7 @@ struct BodyView: View {
     private func openCoach(today: TodayDTO, fromNumber: Bool) {
         coachRequest = CoachRequest(
             today: today, focus: .pillar(.recovery),
-            autoAsk: fromNumber ? CoachPrompts.autoQuestion(for: .pillar(.recovery), today: today) : nil,
+            autoAsk: fromNumber ? RecoveryPosterModel.coachQuestion(today, currentDay: store.currentDay.date) : nil,
             fromNumber: fromNumber
         )
     }

@@ -3,30 +3,73 @@ import Foundation
 /// What the Poster Recovery screen says, derived from server data only. Kept
 /// free of views so the copy, the day alignment and the band calls can be tested.
 enum RecoveryPosterModel {
-    /// The headline follows the recovery score's band.
-    static func headline(score: Double) -> (lead: String, highlight: String, tail: String) {
+    /// The headline follows the recovery score's band and names the day the
+    /// score is for: "today", or "yesterday" while tonight's sleep is pending.
+    static func headline(score: Double, scoredDay: String, currentDay: String) -> (lead: String, highlight: String, tail: String) {
+        let word: String
         switch ScoreBand(score: score) {
-        case .high: return ("Heart's", "fresh", "today.")
-        case .mid: return ("Heart's", "steady", "today.")
-        case .low: return ("Heart's", "tired", "today.")
+        case .high: word = "fresh"
+        case .mid: word = "steady"
+        case .low: word = "tired"
+        }
+        guard scoredDay != currentDay else { return ("Heart's", word, "today.") }
+        return ("Heart was", word, "\(dayPhrase(scoredDay, currentDay: currentDay)).")
+    }
+
+    /// "today", "yesterday" or "on Oct 21".
+    static func dayPhrase(_ day: String, currentDay: String) -> String {
+        guard let name = dayName(day, currentDay: currentDay) else { return "today" }
+        return name == "Yesterday" ? "yesterday" : "on \(name)"
+    }
+
+    /// Nil for the current day, else "Yesterday" or "Oct 21".
+    static func dayName(_ day: String, currentDay: String) -> String? {
+        guard day != currentDay else { return nil }
+        if TodayTrend.dates(endingOn: currentDay, count: 2).first == day { return "Yesterday" }
+        return TodayTrend.shortDate(day)
+    }
+
+    /// What the sticker asks the coach, about the day the score is for.
+    static func coachQuestion(_ today: TodayDTO, currentDay: String) -> String {
+        guard today.date != currentDay else {
+            return CoachPrompts.autoQuestion(for: .pillar(.recovery), today: today)
+        }
+        let score = Int(Pillar.recovery.score(in: today.pillars).score.rounded())
+        return "Why was my recovery \(score) \(dayPhrase(today.date, currentDay: currentDay))?"
+    }
+
+    /// HRV and resting heart rate against your usual range, from the readings
+    /// the server measured. The server's driver sentences aren't used: with a
+    /// reading missing it scores a stand-in value and states it as measured.
+    static func lede(_ today: TodayDTO) -> String {
+        guard let baselines = today.baselines else { return Pillar.recovery.summary + "." }
+        let hrv = sentence(.hrv, baselines.hrv)
+        let resting = sentence(.restingHr, baselines.restingHr)
+        switch (hrv, resting) {
+        case let (hrv?, resting?): return "\(hrv) \(resting)"
+        case let (hrv?, nil): return "\(hrv) No resting heart rate reading yet."
+        case let (nil, resting?): return "No HRV reading yet. \(resting)"
+        case (nil, nil): return "No HRV or resting heart rate reading for this score yet."
         }
     }
 
-    /// The server's recovery drivers in full sentences, or what the pillar
-    /// measures when there are none.
-    static func lede(_ today: TodayDTO) -> String {
-        let lines = Pillar.recovery.score(in: today.pillars).drivers.map { driver in
-            (driver.detail ?? driver.text).trimmingCharacters(in: .whitespacesAndNewlines)
-        }.filter { !$0.isEmpty }
-        return lines.isEmpty ? Pillar.recovery.summary + "." : lines.joined(separator: " ")
+    private static func sentence(_ metric: RecoveryMetric, _ baseline: MetricBaselineDTO) -> String? {
+        guard let value = baseline.today else { return nil }
+        let reading = "\(metric.title) is \(metric.vital.format(value)) \(metric.unit)"
+        guard let band = baseline.neutralBand, let position = baseline.position else { return reading + "." }
+        let usual = "your usual \(metric.vital.format(band.low))–\(metric.vital.format(band.high))"
+        switch position {
+        case .below: return "\(reading), under \(usual)."
+        case .within: return "\(reading), within \(usual)."
+        case .above: return "\(reading), over \(usual)."
+        }
     }
 
     /// The section heading for a run of days outside your usual range, newest
     /// day back. Nil under two days: one day is in the table already.
     static func streakTitle(_ days: Int) -> String? {
         guard days >= 2 else { return nil }
-        if days >= 7 { return "All week off your usual." }
-        let words = [2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six"]
+        let words = [2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six", 7: "Seven", 8: "Eight", 9: "Nine", 10: "Ten"]
         return "\(words[days] ?? "\(days)") days off your usual."
     }
 }
@@ -61,8 +104,10 @@ struct RecoveryReadings: Equatable {
     /// The usual range today; past days are judged against it too, since the
     /// server sends no per-day ranges.
     let band: NeutralBandDTO?
-    /// The day the server's baselines describe and its call on that day.
+    /// The day the server's baselines describe, the reading it scored and its
+    /// call on it.
     let scoredDay: String?
+    let scoredValue: Double?
     let scoredOff: Bool?
 
     init(metric: RecoveryMetric, rows: [BodyDaily], baselines: TodayBaselinesDTO?, scoredDay: String?) {
@@ -75,15 +120,18 @@ struct RecoveryReadings: Equatable {
         let baseline = baselines.map { metric.vital.baseline(in: $0) }
         band = baseline?.neutralBand
         self.scoredDay = scoredDay
+        scoredValue = baseline?.today
         scoredOff = baseline?.today == nil ? nil : RecoveryBand.isOff(position: baseline?.position, metric: metric)
     }
 
     func value(on day: String) -> Double? { values[day] }
 
-    /// The server's call on its scored day; the band everywhere else.
+    /// The server's call on the reading it scored; the band everywhere else.
+    /// The server scores a UTC day while /body groups by local day, so a
+    /// local day can hold a different reading than the one it scored.
     func isOff(on day: String) -> Bool {
         guard let value = values[day] else { return false }
-        if day == scoredDay, let scoredOff { return scoredOff }
+        if day == scoredDay, let scoredOff, let scoredValue, abs(value - scoredValue) < 0.5 { return scoredOff }
         guard let band else { return false }
         return RecoveryBand.isOff(value, metric: metric, band: band)
     }
@@ -170,9 +218,9 @@ struct RecoveryWeekRow: Identifiable, Equatable {
     var hasReading: Bool { hrv.value != nil || restingHr.value != nil }
     var isOff: Bool { hrv.isOff || restingHr.isOff }
 
-    /// Seven days ending on `day`, oldest first.
-    static func week(hrv: RecoveryReadings, restingHr: RecoveryReadings, endingOn day: String) -> [RecoveryWeekRow] {
-        let dates = TodayTrend.dates(endingOn: day, count: 7)
+    /// `count` days ending on `day`, oldest first: seven for the table.
+    static func week(hrv: RecoveryReadings, restingHr: RecoveryReadings, endingOn day: String, count: Int = 7) -> [RecoveryWeekRow] {
+        let dates = TodayTrend.dates(endingOn: day, count: count)
         return dates.map { date in
             RecoveryWeekRow(
                 date: date,
@@ -192,6 +240,11 @@ struct RecoveryWeekRow: Identifiable, Equatable {
             count += 1
         }
         return count
+    }
+
+    /// The run across every loaded day, so it isn't cut off at the table's week.
+    static func streak(hrv: RecoveryReadings, restingHr: RecoveryReadings, endingOn day: String) -> Int {
+        streak(week(hrv: hrv, restingHr: restingHr, endingOn: day, count: RecoveryTrend.length))
     }
 
     var accessibilityLabel: String {
