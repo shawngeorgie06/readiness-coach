@@ -42,7 +42,8 @@ add it again. Redeploy after any change.
 ## Migrations
 
 Run migrations from your machine against Neon's **direct** (non-pooled) URL,
-before deploying code that needs them:
+before merging code that needs them. Run them from a checkout of the PR branch
+so `backend/prisma/migrations` includes the new migrations:
 
 ```bash
 cd backend
@@ -60,8 +61,8 @@ curl https://readiness-coach-api.vercel.app/health
 
 The Vercel Git integration deploys each merge to `main` to production and
 creates a preview for each PR. Vercel's build command does not apply Prisma
-migrations. Apply migrations to production Neon before merging code that
-depends on them.
+migrations. Apply a PR's migrations to production Neon from its branch, as in
+[Migrations](#migrations), before you merge it.
 
 ## Free plan notes
 
