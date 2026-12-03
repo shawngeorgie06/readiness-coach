@@ -58,10 +58,10 @@ vercel deploy --prod
 curl https://readiness-coach-api.vercel.app/health
 ```
 
-The Vercel Git integration creates PR previews. Verify that the production
-deployment points to the intended revision before announcing a release.
-Vercel's build command does not apply Prisma migrations. Apply migrations to
-production Neon before deploying code that depends on them.
+The Vercel Git integration deploys each merge to `main` to production and
+creates a preview for each PR. Vercel's build command does not apply Prisma
+migrations. Apply migrations to production Neon before merging code that
+depends on them.
 
 ## Free plan notes
 
