@@ -112,7 +112,7 @@ struct DaySummaryView: View {
             }
             Spacer(minLength: 8)
             Text("\(Int(score.rounded()))")
-                .font(Typeface.numeral(rowNumeral, width: .condensed))
+                .font(Typeface.numeral(rowNumeral))
                 .foregroundStyle(ScoreBand(score: score).numeralColor)
         }
         .frame(minHeight: Space.target)

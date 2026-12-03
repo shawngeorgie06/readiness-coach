@@ -1,28 +1,35 @@
 import SwiftUI
 
-/// The decision, why, and what to do about it: the readiness head, three pillar
-/// gauges, the plan and the vitals, open on the canvas. Everything else is one
-/// tap away.
+/// The decision in Poster style (docs/design/poster): the headline and readiness
+/// sticker, the last four weeks, what's driving today, and the plan. Cream with
+/// ink type and a cobalt history block.
 struct TodayView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var sync: SyncService
+    @EnvironmentObject private var tabs: TabRouter
+    @Environment(AppStore.self) private var store
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var coachRequest: CoachRequest?
     @State private var showHistoryAfterCoach = false
     @State private var refreshAfterCoach = false
     @State private var showHistory = false
+    @State private var showSettings = false
     @Namespace private var coachZoom
     @State private var showScoringDrivers = false
     @State private var healthStatus: HealthKitService.AccessStatus?
     @State private var healthRequestError: HealthAccessMessage?
     @State private var refreshCount = 0
     @State private var pillarJumps = 0
+    /// The day the chart last started a sync to unblock history, so it starts
+    /// at most one per day on its own; after that, Retry or a refresh does.
+    @State private var trendSyncDay: LocalDay?
 
     private let health = HealthKitService()
+    /// The chart covers 28 days; the 30-day resources already back History.
+    private static let trendDays = 30
 
     private var statusItems: [StatusItem] {
         StatusLineModel.items(.init(
@@ -43,13 +50,15 @@ struct TodayView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Space.section) {
+                VStack(alignment: .leading, spacing: 0) {
+                    topRow
                     StatusLine(items: statusItems, onHealthAction: healthAction)
+                        .padding(.top, 4)
 
                     if let today = sync.today {
                         content(today)
                     } else if sync.isSyncing {
-                        TodaySkeleton()
+                        TodayPosterSkeleton().padding(.top, 16)
                     } else {
                         ContentUnavailableCompat(
                             title: "No readiness yet",
@@ -57,15 +66,10 @@ struct TodayView: View {
                             systemImage: "sun.max"
                         )
                         .frame(maxWidth: .infinity)
-                    }
-
-                    if sync.today == nil {
-                        Button { showHistory = true } label: {
-                            Label("Readiness history", systemImage: "chart.bar")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Palette.accent)
-                                .frame(maxWidth: .infinity, minHeight: Space.target)
-                        }
+                        Button("Readiness history →") { showHistory = true }
+                            .buttonStyle(PosterLinkStyle())
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 16)
                     }
 
                     if let error = sync.todayError {
@@ -75,54 +79,23 @@ struct TodayView: View {
                             actionTitle: "Retry",
                             action: { Task { await refresh() } }
                         )
+                        .padding(.top, 22)
                     }
 
-                    syncDetail
+                    syncDetail.padding(.top, 16)
                 }
                 .padding(.horizontal, Space.margin)
-                .padding(.top, 8)
-                .padding(.bottom, 16)
+                .padding(.bottom, 24)
             }
             .refreshable { await refresh() }
-            .screenBackground()
-            .navigationTitle("Today")
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Text(Date().formatted(.dateTime.weekday(.wide).month(.wide).day()))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Palette.textPrimary)
-                        .accessibilityAddTraits(.isHeader)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        Task { await refresh() }
-                    } label: {
-                        if sync.isSyncing {
-                            ProgressView()
-                        } else {
-                            Image(systemName: "arrow.clockwise")
-                        }
-                    }
-                    .disabled(sync.isSyncing)
-                    .accessibilityLabel("Sync now")
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink {
-                        SettingsView()
-                    } label: {
-                        Text(initials)
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(Palette.canvas)
-                            .frame(width: 30, height: 30)
-                            .background(Palette.accent, in: Circle())
-                            .frame(minWidth: Space.target, minHeight: Space.target)
-                    }
-                    .accessibilityLabel("Profile and settings")
-                }
-            }
+            .scrollContentBackground(.hidden)
+            .background(Poster.paper.ignoresSafeArea())
+            .environment(\.inkTones, .poster)
+            .toolbar(.hidden, for: .navigationBar)
             .sensoryFeedback(.success, trigger: refreshCount)
             .sensoryFeedback(.selection, trigger: pillarJumps)
             .navigationDestination(isPresented: $showHistory) { TrendsView() }
+            .navigationDestination(isPresented: $showSettings) { SettingsView() }
             .sheet(item: $coachRequest, onDismiss: {
                 // Presenting while a sheet is still dismissing silently fails,
                 // so history waits for the dismissal to finish.
@@ -152,7 +125,9 @@ struct TodayView: View {
                 ))
             }
             .sheet(isPresented: $showScoringDrivers) {
-                if let today = sync.today { ScoringDriversSheet(pillars: today.pillars) }
+                if let today = sync.today {
+                    ScoringDriversSheet(pillars: today.pillars)
+                }
             }
             .sheet(item: $healthRequestError) { error in
                 MessageSheet(
@@ -164,6 +139,7 @@ struct TodayView: View {
                 )
             }
             .task { healthStatus = await health.accessStatus() }
+            .task(id: trendTaskID) { await loadTrend(trendTaskID) }
             .onAppear { if sync.today != nil { perfTodayContentShown() } }
             .onChange(of: sync.today != nil) { _, hasToday in
                 if hasToday { perfTodayContentShown() }
@@ -177,15 +153,60 @@ struct TodayView: View {
         }
     }
 
-    /// A user-started refresh (pull, toolbar, retry) buzzes only when it fully
-    /// succeeded. Background and foreground syncs don't buzz.
+    /// A user-started refresh (pull, sync button, retry) buzzes only when it
+    /// fully succeeded. Background and foreground syncs don't buzz. The chart's
+    /// resources refetch with it, since a sync changes their days too.
     private func refresh() async {
-        if await sync.syncNow(settings) == .succeeded { refreshCount += 1 }
+        let result = await sync.syncNow(settings)
+        async let sleep = store.refresh(.sleep(days: Self.trendDays), force: true)
+        if historyReady { await store.refresh(.history(days: Self.trendDays), force: true) }
+        _ = await sleep
+        if result == .succeeded { refreshCount += 1 }
+    }
+
+    // MARK: Sections
+
+    private var topRow: some View {
+        HStack(spacing: 4) {
+            PosterLabel(dateLabel)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            Button {
+                Task { await refresh() }
+            } label: {
+                Group {
+                    if sync.isSyncing {
+                        ProgressView().tint(Poster.ink)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 16, weight: .bold))
+                    }
+                }
+                .foregroundStyle(Poster.ink)
+                .frame(minWidth: Space.target, minHeight: Space.target)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(sync.isSyncing)
+            .accessibilityLabel("Sync now")
+            Button { showSettings = true } label: {
+                Text(initials)
+                    .font(PosterFont.text(12, .black, relativeTo: .caption))
+                    .foregroundStyle(Poster.paper)
+                    .frame(width: 32, height: 32)
+                    .background(Poster.ink, in: Circle())
+                    .frame(minWidth: Space.target, minHeight: Space.target)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Profile and settings")
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }
 
     @ViewBuilder
     private func content(_ today: TodayDTO) -> some View {
-        DecisionBlock(today: today) {
+        TodayPosterHead(today: today) {
             pillarJumps += 1
             coachRequest = CoachRequest(
                 today: today, focus: .readiness,
@@ -194,59 +215,81 @@ struct TodayView: View {
             )
         }
         .modifier(CoachZoomSource(id: .readiness, namespace: coachZoom, enabled: !reduceMotion))
+        .padding(.top, 14)
 
-        CoachCard(today: today) { question in
-            coachRequest = CoachRequest(today: today, focus: .readiness, autoAsk: question, fromNumber: false)
-        }
+        Text(TodayPosterModel.lede(today))
+            .font(PosterFont.text(16, .medium))
+            .foregroundStyle(Poster.ink)
+            .lineSpacing(3)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 18)
 
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("Score breakdown")
-                    .font(Typeface.sectionTitle)
-                    .foregroundStyle(Palette.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button { showScoringDrivers = true } label: {
-                    if typeSize.isAccessibilitySize {
-                        Image(systemName: "info.circle")
-                            .font(.body)
-                            .frame(minWidth: Space.target, minHeight: Space.target)
-                    } else {
-                        Label("Drivers", systemImage: "info.circle")
-                            .font(.subheadline)
-                            .frame(minHeight: Space.target)
-                    }
-                }
-                .foregroundStyle(Palette.textSecondary)
-                .accessibilityLabel("All scoring drivers")
+        let chart = trend(endingOn: today.date)
+        TodayTrendBlock(
+            trend: chart,
+            state: trendState(chart),
+            retry: { Task { await retryTrend() } },
+            showHistory: { showHistory = true }
+        )
+        .padding(.top, 22)
+
+        drivers(today).padding(.top, 26)
+
+        TodayPlanCard(
+            note: today.advisor,
+            askCoach: {
+                coachRequest = CoachRequest(today: today, focus: .readiness, autoAsk: nil, fromNumber: false)
+            },
+            openTrain: { tabs.go(to: .train) }
+        )
+        .padding(.top, 24)
+    }
+
+    private func drivers(_ today: TodayDTO) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            PosterSplitRow {
+                PosterLabel("What's driving it").accessibilityAddTraits(.isHeader)
+            } trailing: {
+                Button("Score breakdown →") { showScoringDrivers = true }
+                    .buttonStyle(PosterLinkStyle())
+                    .accessibilityLabel("All scoring drivers")
             }
-            PillarGaugeRow(
-                pillars: today.pillars,
-                open: { pillar in
-                    pillarJumps += 1
-                    coachRequest = CoachRequest(
-                        today: today, focus: .pillar(pillar),
-                        autoAsk: CoachPrompts.autoQuestion(for: .pillar(pillar), today: today),
-                        fromNumber: true
-                    )
-                },
-                zoom: (coachZoom, !reduceMotion)
-            )
+            if let rows = TodayDriver.rows(from: today.baselines) {
+                ForEach(rows) { row in
+                    TodayDriverRow(
+                        name: row.name, value: row.value, tag: row.tag, alarm: row.alarm, caption: row.caption
+                    ) { openCoach(on: row.pillar, today: today) }
+                }
+            } else {
+                // Older servers send no baselines: fall back to the pillar scores.
+                ForEach(Pillar.allCases) { pillar in
+                    TodayDriverRow(
+                        name: pillar.title,
+                        value: "\(Int(pillar.score(in: today.pillars).score.rounded()))",
+                        tag: nil, alarm: false,
+                        caption: "\(pillar.weightPercent)% of readiness."
+                    ) { openCoach(on: pillar, today: today) }
+                }
+            }
+            PosterRule()
         }
+    }
 
-        TodayPlanSection(note: today.advisor)
-
-        if let vitals = MetricComparison.all(from: today.baselines) {
-            VitalsSection(comparisons: vitals)
-        }
+    private func openCoach(on pillar: Pillar, today: TodayDTO) {
+        pillarJumps += 1
+        coachRequest = CoachRequest(
+            today: today, focus: .pillar(pillar),
+            autoAsk: CoachPrompts.autoQuestion(for: .pillar(pillar), today: today),
+            fromNumber: false
+        )
     }
 
     @ViewBuilder
     private var syncDetail: some View {
         if let count = sync.uploadingCount {
             Label("Uploading \(count) samples…", systemImage: "arrow.up.circle")
-                .font(.caption)
-                .foregroundStyle(Palette.textTertiary)
+                .font(PosterFont.text(12, .medium, relativeTo: .caption))
+                .foregroundStyle(Poster.inkSoft)
         } else if let detail = SyncFreshness.detailLine(
             sync.freshness(using: settings),
             settings: settings,
@@ -254,10 +297,84 @@ struct TodayView: View {
             uploadError: sync.lastUploadError
         ) {
             Text(detail)
-                .font(.caption)
-                .foregroundStyle(Palette.textTertiary)
+                .font(PosterFont.text(12, .medium, relativeTo: .caption))
+                .foregroundStyle(Poster.inkSoft)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    // MARK: Data
+
+    /// Ends on Today's day, which is yesterday while tonight's sleep is pending.
+    private func trend(endingOn day: String) -> TodayTrend {
+        TodayTrend(
+            endingOn: day,
+            history: store.history[Self.trendDays]?.value?.data,
+            sleep: store.sleep[Self.trendDays]?.value?.data,
+            today: store.currentDay.date
+        )
+    }
+
+    private func trendState(_ trend: TodayTrend) -> TodayTrendBlock.State {
+        let history = store.history[Self.trendDays]
+        let sleep = store.sleep[Self.trendDays]
+        return TodayTrendBlock.State(
+            history: history.map { ($0.value != nil, trend.hasReadiness, $0.error != nil || historyBlocked) }
+                ?? (historyBlocked ? (false, false, true) : nil),
+            sleep: sleep.map { ($0.value != nil, trend.hasSleep, $0.error != nil) }
+        )
+    }
+
+    /// Wait for today’s sync to finish and clear any known pending upload
+    /// before requesting history. Later uploads can still affect server scores.
+    private var historyReady: Bool {
+        !sync.isSyncing && sync.healthSettledDay == store.currentDay
+    }
+
+    /// The chart started a sync for today and its upload stopped part-way.
+    private var historyBlocked: Bool {
+        !sync.isSyncing && !historyReady && trendSyncDay == store.currentDay
+    }
+
+    /// The chart refetches on a new day, after an upload (`dataVersion`), and
+    /// when history becomes safe to fetch.
+    private var trendTaskID: TrendTaskID {
+        TrendTaskID(
+            history: store.taskID(.history(days: Self.trendDays)),
+            sleep: store.taskID(.sleep(days: Self.trendDays)),
+            dataVersion: store.dataVersion,
+            historyReady: historyReady,
+            syncing: sync.isSyncing
+        )
+    }
+
+    private func loadTrend(_ id: TrendTaskID) async {
+        async let sleep = store.refresh(.sleep(days: Self.trendDays))
+        if id.historyReady {
+            await store.refresh(.history(days: Self.trendDays))
+        } else if !id.syncing, trendSyncDay != store.currentDay, settings.isReady {
+            // Launch before autoSync starts, or a new day while open: upload
+            // first. Joins a sync that's already starting.
+            trendSyncDay = store.currentDay
+            _ = await sync.syncNow(settings)
+        }
+        _ = await sleep
+    }
+
+    private func retryTrend() async {
+        async let sleep = store.refresh(.sleep(days: Self.trendDays), force: true)
+        if historyReady {
+            await store.refresh(.history(days: Self.trendDays), force: true)
+        } else if !sync.isSyncing {
+            // History unblocks when this sync's upload finishes.
+            trendSyncDay = store.currentDay
+            _ = await sync.syncNow(settings)
+        }
+        _ = await sleep
+    }
+
+    private var dateLabel: String {
+        Date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
     }
 
     private var initials: String {
@@ -287,8 +404,8 @@ struct TodayView: View {
     }
 }
 
-/// One opening of the coach sheet. `fromNumber` is true when a score or ring
-/// was tapped, which is when the number zooms into the coach header.
+/// One opening of the coach sheet. `fromNumber` is true when a score was
+/// tapped, which is when the number zooms into the coach header.
 private struct CoachRequest: Identifiable {
     let id = UUID()
     /// Frozen at the tap so a refresh cannot change the day mid-conversation.
@@ -296,6 +413,14 @@ private struct CoachRequest: Identifiable {
     let focus: CoachFocus
     let autoAsk: String?
     let fromNumber: Bool
+}
+
+private struct TrendTaskID: Hashable {
+    let history: ResourceTaskID
+    let sleep: ResourceTaskID
+    let dataVersion: Int
+    let historyReady: Bool
+    let syncing: Bool
 }
 
 private struct HealthAccessMessage: Identifiable {
@@ -308,16 +433,17 @@ struct ContentUnavailableCompat: View {
     let title: String
     let message: String
     let systemImage: String
+    @Environment(\.inkTones) private var tones
 
     var body: some View {
         VStack(spacing: 8) {
             Image(systemName: systemImage)
                 .font(.largeTitle)
-                .foregroundStyle(Palette.textTertiary)
-            Text(title).font(.headline).foregroundStyle(Palette.textPrimary)
+                .foregroundStyle(tones.tertiary)
+            Text(title).font(.headline).foregroundStyle(tones.primary)
             Text(message)
                 .font(.subheadline)
-                .foregroundStyle(Palette.textSecondary)
+                .foregroundStyle(tones.secondary)
                 .multilineTextAlignment(.center)
         }
         .padding(.top, 60)

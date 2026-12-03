@@ -519,33 +519,16 @@ private struct TrailingIconLabelStyle: LabelStyle {
     }
 }
 
-/// Principal toolbar title for a pillar tab: the tab name over the date.
-struct PillarNavTitle: View {
-    let title: String
-    let day: String
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Palette.textPrimary)
-            Text(ChartDate.day(day).formatted(.dateTime.weekday(.wide).month(.wide).day()))
-                .font(.caption)
-                .foregroundStyle(Palette.textSecondary)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-    }
-}
-
 extension View {
-    /// Shared chrome for a pillar tab: canvas, toolbar title, margins.
-    func pillarScreen(title: String, day: String) -> some View {
-        self
-            .screenBackground()
-            .navigationTitle(title)
+    /// Keep the date in the toolbar and the section title in the scroll content.
+    func pillarScreen(day: String) -> some View {
+        screenBackground()
             .toolbar {
-                ToolbarItem(placement: .principal) { PillarNavTitle(title: title, day: day) }
+                ToolbarItem(placement: .principal) {
+                    Text(ChartDate.day(day).formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                        .font(.caption)
+                        .foregroundStyle(Palette.textSecondary)
+                }
             }
     }
 }

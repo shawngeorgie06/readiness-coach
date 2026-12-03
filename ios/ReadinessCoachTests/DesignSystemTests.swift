@@ -21,39 +21,17 @@ final class DesignSystemTests: XCTestCase {
         XCTAssertEqual(ScoreBand.low.numeralColor, Palette.danger)
     }
 
-    func testGaugeArcCoversThreeQuartersAndClamps() {
-        XCTAssertEqual(GaugeArc.trim(for: 0), 0)
-        XCTAssertEqual(GaugeArc.trim(for: 50), 0.375, accuracy: 1e-9)
-        XCTAssertEqual(GaugeArc.trim(for: 100), 0.75, accuracy: 1e-9)
-        XCTAssertEqual(GaugeArc.trim(for: -5), 0)
-        XCTAssertEqual(GaugeArc.trim(for: 130), 0.75, accuracy: 1e-9)
-    }
-
     // MARK: Today head
 
-    func testTodayVerdictFollowsTheLockedDecisionNotTheScore() {
-        // An override (short sleep) made a high score's call conservative.
-        let overridden = today(readiness: 88, decision: .recover)
-        XCTAssertEqual(TodayHeadModel.verdictBand(overridden), .low)
-        XCTAssertEqual(TodayHeadModel.verdictBand(today(readiness: 62, decision: .maintain)), .mid)
-        XCTAssertEqual(TodayHeadModel.verdictBand(today(readiness: 80, decision: .push)), .high)
-    }
-
-    func testTodayHeadSpeaksTheVerbatimScoreAndDecision() {
-        let label = TodayHeadModel.accessibilityLabel(today(readiness: 88, decision: .recover))
-        XCTAssertTrue(label.hasPrefix("Readiness 88 of 100. Decision: Recover."), label)
-    }
-
-    func testPillarGaugeSpeaksTheRealWeightAndDriver() {
-        let score = PillarScore(score: 71.6, drivers: [Driver(text: "HRV above baseline", detail: nil)])
-        XCTAssertEqual(
-            Pillar.recovery.gaugeAccessibilityLabel(score),
-            "Recovery 72 of 100, 40 percent of readiness. HRV above baseline"
-        )
-        XCTAssertEqual(
-            Pillar.load.gaugeAccessibilityLabel(PillarScore(score: 40, drivers: [])),
-            "Load 40 of 100, 25 percent of readiness"
-        )
+    func testTodayHeadlineFollowsTheLockedDecisionNotTheScore() {
+        // The headline takes only the decision, so an override (a high score
+        // with a recover call) can't read greener than the call.
+        XCTAssertEqual(TodayPosterModel.headline(.recover).highlight, "easy")
+        XCTAssertEqual(TodayPosterModel.headline(.maintain).highlight, "steady")
+        XCTAssertEqual(TodayPosterModel.headline(.push).highlight, "hard")
+        let all = Decision.allCases.map { TodayPosterModel.headline($0) }
+        XCTAssertEqual(Set(all.map(\.highlight)).count, Decision.allCases.count)
+        XCTAssertTrue(all.allSatisfy { $0.tail == "today." })
     }
 
     // MARK: Comparisons

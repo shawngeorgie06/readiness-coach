@@ -42,6 +42,13 @@ final class SyncService: ObservableObject {
     @Published var lastSyncSummary: String?
     @Published var lastUploadError: String?
     @Published var uploadingCount: Int?
+    /// The local day of the last sync that left no Health samples waiting to
+    /// upload: it uploaded all it read, had nothing new, or couldn't read Health
+    /// at all. Nil until one does, and again after an upload stops part-way.
+    /// Readiness history waits for it to match the current day: the server
+    /// stores any score it backfills, so fetching history while samples are
+    /// still waiting would keep scores missing them.
+    @Published private(set) var healthSettledDay: LocalDay?
 
     private let store: AppStore
     private let health: HealthSource
@@ -81,6 +88,7 @@ final class SyncService: ObservableObject {
         syncRun = nil
         isSyncing = false
         uploadingCount = nil
+        healthSettledDay = nil
         errorMessage = nil
         lastSyncSummary = nil
         lastUploadError = nil
@@ -195,6 +203,7 @@ final class SyncService: ObservableObject {
     private func performSync(_ settings: AppSettings, api: SyncAPI, run: Int) async -> SyncOutcome {
         // The session can end after `syncNow` schedules this run and before it starts.
         guard owns(run, settings) else { return .stopped }
+        let day = store.currentDay
         isSyncing = true
         errorMessage = nil
         lastUploadError = nil
@@ -222,20 +231,27 @@ final class SyncService: ObservableObject {
                 lastSyncSummary = "No new HealthKit samples since last sync."
                 settings.lastSyncAt = Date()
                 healthSynced = true
+                settings.hasPendingHealthUpload = false
             } else {
+                settings.hasPendingHealthUpload = true
                 let upload = await uploadHealth(payload, api: api, settings: settings, run: run)
                 guard owns(run, settings) else { return .stopped }
                 uploadedNewSamples = upload.uploadedNew
                 healthSynced = upload.complete
+                settings.hasPendingHealthUpload = !upload.complete
             }
         case .readFailed(let error):
             applyHealthReadFailure(error)
         case .unavailable:
+            // Use the server score locally. Only a successful read can clear
+            // a pending upload saved by an earlier run.
             lastSyncSummary = "HealthKit unavailable — showing server data only."
             healthSynced = true
         case nil:
             break
         }
+
+        healthSettledDay = settings.hasPendingHealthUpload ? nil : day
 
         var todayLoaded = preliminaryTodayLoaded
         if uploadedNewSamples {

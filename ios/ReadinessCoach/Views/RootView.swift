@@ -36,12 +36,12 @@ struct RootView: View {
                 OnboardingView()
             }
         }
-        .preferredColorScheme(.dark)
         .tint(Palette.accent)
     }
 }
 
-/// Four tabs: the decision, then one per pillar of the score.
+/// Four tabs: the decision, then one per pillar of the score. The system tab
+/// bar is hidden for the shared Poster text bar.
 struct MainTabView: View {
     // Optional preselected tab (used for testing/screenshots): SIMCTL_CHILD_START_TAB=n.
     @StateObject private var tabs = TabRouter(
@@ -50,21 +50,21 @@ struct MainTabView: View {
 
     var body: some View {
         TabView(selection: $tabs.selection) {
-            TodayView()
-                .tabItem { Label(AppTab.today.title, systemImage: AppTab.today.systemImage) }
-                .tag(AppTab.today.rawValue)
-            BodyView()
-                .tabItem { Label(AppTab.recovery.title, systemImage: AppTab.recovery.systemImage) }
-                .tag(AppTab.recovery.rawValue)
-            SleepView()
-                .tabItem { Label(AppTab.sleep.title, systemImage: AppTab.sleep.systemImage) }
-                .tag(AppTab.sleep.rawValue)
-            TrainView()
-                .tabItem { Label(AppTab.train.title, systemImage: AppTab.train.systemImage) }
-                .tag(AppTab.train.rawValue)
+            tab(.today) { TodayView() }
+            tab(.recovery) { BodyView() }
+            tab(.sleep) { SleepView() }
+            tab(.train) { TrainView() }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            PosterTabBar(selection: $tabs.selection)
         }
         .environmentObject(tabs)
-        .tint(Palette.accent)
+    }
+
+    private func tab(_ tab: AppTab, @ViewBuilder content: () -> some View) -> some View {
+        content()
+            .toolbar(.hidden, for: .tabBar)
+            .tag(tab.rawValue)
     }
 }
 
@@ -83,15 +83,6 @@ enum AppTab: Int, CaseIterable, Identifiable {
         case .recovery: return "Recovery"
         case .sleep: return "Sleep"
         case .train: return "Train"
-        }
-    }
-
-    var systemImage: String {
-        switch self {
-        case .today: return "circle.inset.filled"
-        case .recovery: return Pillar.recovery.systemImage
-        case .sleep: return Pillar.sleep.systemImage
-        case .train: return Pillar.load.systemImage
         }
     }
 
@@ -122,6 +113,7 @@ final class TabRouter: ObservableObject {
     }
     init(initial: Int = 0) { selection = initial }
     func go(to tab: AppTab) { selection = tab.rawValue }
+
 }
 
 /// Shared helpers for date-based chart axes (auto-thinned, formatted labels).

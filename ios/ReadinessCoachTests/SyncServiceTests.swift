@@ -61,6 +61,11 @@ private final class FakeServer: @unchecked Sendable {
     private var _todayUsers: [String] = []
     private var _holdUploads = false
     private var _uploadsFail = false
+    private var _failUploadAt: Int?
+    var failUploadAt: Int? {
+        get { lock.withLock { _failUploadAt } }
+        set { lock.withLock { _failUploadAt = newValue } }
+    }
     private var _todayFails: (Int) -> Bool = { _ in false }
 
     var uploads: [SyncPayload] { lock.withLock { _uploads } }
@@ -92,8 +97,11 @@ private final class FakeServer: @unchecked Sendable {
     }
 
     fileprivate func upload(_ payload: SyncPayload) async throws -> SyncResult {
-        lock.withLock { _uploads.append(payload) }
-        if uploadsFail { throw Boom() }
+        let fails = lock.withLock {
+            _uploads.append(payload)
+            return _uploadsFail || _uploads.count == _failUploadAt
+        }
+        if fails { throw Boom() }
         // Bounded, so a regression fails its assertions instead of hanging the suite.
         for _ in 0..<1500 where holdUploads {
             try? await Task.sleep(nanoseconds: 2_000_000)
@@ -234,6 +242,7 @@ final class SyncServiceTests: XCTestCase {
 
         XCTAssertEqual(server.uploads.count, 2)
         XCTAssertEqual(outcome, .succeeded)
+        XCTAssertEqual(sync.healthSettledDay, store.currentDay, "history may now backfill today")
     }
 
     func testSyncWithNothingNewSucceeds() async {
@@ -243,6 +252,7 @@ final class SyncServiceTests: XCTestCase {
 
         XCTAssertEqual(server.uploads.count, 0)
         XCTAssertEqual(outcome, .succeeded)
+        XCTAssertEqual(sync.healthSettledDay, store.currentDay)
     }
 
     func testSyncWithoutHealthKitSucceeds() async {
@@ -277,6 +287,50 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertNil(sync.todayError, "Today itself refreshed")
         XCTAssertTrue(sync.healthUploadFailed)
         XCTAssertEqual(outcome, .failed)
+        XCTAssertNil(sync.healthSettledDay, "history waits for the rest of the upload")
+    }
+
+    func testReadFailureAfterPartialUploadKeepsHistoryBlockedUntilUploadFinishes() async {
+        signIn("a", token: "sA")
+        server.failUploadAt = 2
+        let first = await sync.syncNow(settings)
+        XCTAssertEqual(first, .failed)
+        XCTAssertEqual(sync.lastSyncSummary, "Uploaded 1 of 2 samples — the rest syncs next time.")
+        XCTAssertNil(sync.healthSettledDay)
+
+        health.readFails = true
+        let second = await sync.syncNow(settings)
+        XCTAssertEqual(second, .failed)
+        XCTAssertNil(sync.healthSettledDay, "a failed read cannot clear known pending samples")
+
+        health.readFails = false
+        let third = await sync.syncNow(settings)
+        XCTAssertEqual(third, .succeeded)
+        XCTAssertEqual(sync.healthSettledDay, store.currentDay)
+    }
+
+    func testInterruptedUploadStaysPendingAfterSignOutAndRelaunch() async {
+        signIn("a", token: "sA")
+        server.holdUploads = true
+        let run = Task { await sync.syncNow(settings) }
+        await waitUntil { self.server.uploads.count == 1 }
+
+        settings.signOut()
+        StoreActivation.reset(store, legacyURL: legacyURL)
+        server.holdUploads = false
+        let stopped = await run.value
+        XCTAssertEqual(stopped, .stopped)
+
+        settings = AppSettings(defaults: UserDefaults(suiteName: suiteName)!)
+        sync = SyncService(store: store, health: health, connect: { [server] in server!.client(for: $0.userId) })
+        signIn("a", token: "sA")
+        health.readFails = true
+        let failed = await sync.syncNow(settings)
+        XCTAssertEqual(failed, .failed)
+        XCTAssertNil(sync.healthSettledDay)
+
+        settings.apiBaseURL = "https://another.example.test"
+        XCTAssertFalse(settings.hasPendingHealthUpload)
     }
 
     func testHealthReadFailureBesideAFreshScoreFails() async {
@@ -303,6 +357,7 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertNil(sync.todayError, "Today itself refreshed")
         XCTAssertFalse(sync.healthUploadFailed)
         XCTAssertEqual(second, .failed)
+        XCTAssertEqual(sync.healthSettledDay, store.currentDay, "nothing was read, so nothing waits to upload")
     }
 
     func testSyncAfterAFailedOneSucceeds() async {
@@ -310,10 +365,12 @@ final class SyncServiceTests: XCTestCase {
         server.uploadsFail = true
         let first = await sync.syncNow(settings)
         XCTAssertEqual(first, .failed)
+        XCTAssertNil(sync.healthSettledDay)
 
         server.uploadsFail = false
         let second = await sync.syncNow(settings)
         XCTAssertEqual(second, .succeeded)
+        XCTAssertEqual(sync.healthSettledDay, store.currentDay, "the finished upload releases history")
     }
 
     func testAJoinedRunSharesTheRunsOwnOutcome() async {
@@ -385,6 +442,7 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertNil(sync.today)
         XCTAssertNil(sync.lastSyncSummary)
         XCTAssertFalse(sync.isSyncing)
+        XCTAssertNil(sync.healthSettledDay)
         XCTAssertNil(cache.load(.today, userId: "a", as: TodayDTO.self))
     }
 
@@ -424,6 +482,7 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertEqual(server.uploads.map(\.userId), ["a"], "only the chunk already sent")
         XCTAssertEqual(server.todayUsers, ["a"], "no final refresh")
         XCTAssertNil(settings.lastSyncAt, "user b gets no watermark from user a's upload")
+        XCTAssertFalse(settings.hasPendingHealthUpload)
         XCTAssertEqual(settings.lastRefreshAt, refreshedBeforeSwitch)
         XCTAssertNil(sync.today)
         XCTAssertNil(sync.lastSyncSummary)

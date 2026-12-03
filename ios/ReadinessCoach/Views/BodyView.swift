@@ -35,6 +35,7 @@ struct BodyView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.section) {
+                    PosterPageTitle("Recovery")
                     PillarHead(
                         model: PillarHeadModel(pillar: .recovery, today: store.today.value, currentDay: store.currentDay.date),
                         isLoading: store.today.value == nil && store.today.error == nil
@@ -68,7 +69,7 @@ struct BodyView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 24)
             }
-            .pillarScreen(title: "Recovery", day: store.currentDay.date)
+            .pillarScreen(day: store.currentDay.date)
             .sensoryFeedback(.success, trigger: refreshCount)
             .task(id: store.taskID(.body)) { await store.refresh(.body) }
             .onAppear { if perfContentReady { PerfSignpost.endTabSwitchIfNeeded(tab: "recovery") } }

@@ -19,6 +19,7 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Space.section) {
+                PosterPageTitle("Settings")
                 accountSection
                 syncSection
                 healthSection
@@ -38,7 +39,6 @@ struct SettingsView: View {
             .padding(.top, 8)
             .padding(.bottom, 24)
         }
-        .navigationTitle("Settings")
         .screenBackground()
         .task { await refreshHealthStatus() }
         .onChange(of: scenePhase) { _, phase in

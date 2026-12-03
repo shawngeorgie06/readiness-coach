@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 extension Color {
     init(hex: UInt32, alpha: Double = 1) {
@@ -7,6 +8,18 @@ extension Color {
                   green: Double((hex >> 8) & 0xFF) / 255,
                   blue: Double(hex & 0xFF) / 255,
                   opacity: alpha)
+    }
+
+    static func adaptive(light: UInt32, dark: UInt32) -> Color {
+        Color(uiColor: UIColor { traits in
+            let hex = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(
+                red: CGFloat((hex >> 16) & 0xFF) / 255,
+                green: CGFloat((hex >> 8) & 0xFF) / 255,
+                blue: CGFloat(hex & 0xFF) / 255,
+                alpha: 1
+            )
+        })
     }
 }
 
@@ -127,43 +140,32 @@ enum Pillar: CaseIterable, Identifiable {
     }
 }
 
-/// Dark, data-first. Flat near-black canvas; content sits on it, separated by
-/// hairlines. One filled surface (Ask bar, segmented controls, sheets). Bright
-/// colour is reserved for scores. One hue per pillar for identity; a separate
-/// traffic-light set for good/bad. Dark-only for now — a light scheme is a
-/// second column here, not a rewrite.
+/// Poster colors for app surfaces, controls and data series.
 enum Palette {
-    static let canvas  = Color(hex: 0x07080A)
-    /// The only filled surface: Ask bar, segmented controls, sheets.
-    static let surface = Color(hex: 0x15171B)
-    /// Raised fill inside a surface (selected segment, inset readouts).
-    static let surfaceHi = Color(hex: 0x21242B)
-    /// 1px rule between open sections and rows.
-    static let hairline = Color.white.opacity(0.07)
-    /// Gauge tracks and skeleton blocks.
-    static let track = Color.white.opacity(0.08)
+    static let canvas = Poster.paper
+    static let surface = Poster.paper
+    static let surfaceHi = Color.adaptive(light: 0xF3EBE1, dark: 0x292930)
+    static let hairline = Poster.ink.opacity(0.22)
+    static let track = Poster.ink.opacity(0.10)
 
-    static let textPrimary   = Color(hex: 0xF2F2F0)
-    static let textSecondary = Color(hex: 0xA3A6AD)
-    static let textTertiary  = Color(hex: 0x8B8F98)
-    static let stroke        = Color(hex: 0x2A2D34)
-    static let strokeSoft    = Color(hex: 0x1F2228)
+    static let textPrimary = Poster.ink
+    static let textSecondary = Poster.inkSoft
+    static let textTertiary = Poster.inkMuted
+    static let stroke = Poster.ink
+    static let strokeSoft = hairline
+    static let accent = Color.adaptive(light: 0x2E4BFF, dark: 0x9CA9FF)
 
-    /// Interactive tint: bone white on dark, so controls read as type, not chrome.
-    static let accent = Color(hex: 0xE9E4DB)
+    static let recovery = Color.adaptive(light: 0x19697A, dark: 0x75CADD)
+    static let sleep = accent
+    static let load = Color.adaptive(light: 0x84365F, dark: 0xE29AC2)
 
-    static let recovery = Color(hex: 0x2CA5BF)
-    static let sleep    = Color(hex: 0x8474CE)
-    static let load     = Color(hex: 0x9C477B)
+    static let success = Color.adaptive(light: 0x146646, dark: 0x79D9B0)
+    static let warn = Color.adaptive(light: 0x795013, dark: 0xF1C478)
+    static let danger = Color.adaptive(light: 0xAD3022, dark: 0xFF9581)
 
-    static let success = Color(hex: 0x3DD68C)
-    static let warn    = Color(hex: 0xF0B429)
-    static let danger  = Color(hex: 0xF0605B)
-
-    // Aliases kept for the pillar tabs until they are restyled in phase 3.
-    static let elevated  = surface
-    static let mint      = recovery
-    static let lavender  = sleep
+    static let elevated = surface
+    static let mint = recovery
+    static let lavender = sleep
 
     static func decisionColor(_ d: Decision) -> Color { d.band.color }
     static func band(for score: Double) -> Color { ScoreBand(score: score).color }
@@ -189,7 +191,7 @@ enum ScoreBand: Equatable {
         }
     }
 
-    /// Numerals inside pillar gauges: white when healthy (never green), so
+    /// Numerals inside pillar gauges: ink when healthy, so
     /// colour only appears where a pillar is weak.
     var numeralColor: Color {
         switch self {
@@ -212,22 +214,21 @@ extension Decision {
     }
 }
 
-/// Type roles. Numerals are SF Pro Compressed/Condensed heavy with tabular
-/// digits; everything else is SF Pro at Dynamic Type text styles.
+/// Display and section roles shared with the Today screen.
 enum Typeface {
     /// Big score numerals. Size comes from a `@ScaledMetric` at the call site.
-    static func numeral(_ size: CGFloat, width: Font.Width = .compressed) -> Font {
-        .system(size: size, weight: .heavy).width(width).monospacedDigit()
+    static func numeral(_ size: CGFloat) -> Font {
+        .custom(PosterFont.displayName, fixedSize: size).monospacedDigit()
     }
     /// Row values and vitals (~20pt at default size).
-    static let value = Font.title3.weight(.heavy).width(.condensed).monospacedDigit()
-    /// Section titles: sentence case, 15pt semibold, white.
-    static let sectionTitle = Font.subheadline.weight(.semibold)
+    static let value = PosterFont.display(20, relativeTo: .title3).monospacedDigit()
+    /// Section titles in Archivo.
+    static let sectionTitle = PosterFont.text(15, .bold, relativeTo: .subheadline)
     /// The one uppercase, letter-spaced voice: the verdict beside a head numeral.
-    static let verdict = Font.title3.weight(.heavy).width(.condensed)
+    static let verdict = PosterFont.display(20, relativeTo: .title3)
     static let verdictTracking: CGFloat = 1.6
     /// Plan headline: 20pt bold.
-    static let headline = Font.title3.weight(.bold)
+    static let headline = PosterFont.text(20, .bold, relativeTo: .title3)
 }
 
 /// Spacing scale for the open layout.
@@ -240,35 +241,21 @@ enum Space {
     static let target: CGFloat = 44
 }
 
-/// Sentence-case section label. Replaces the mono uppercase eyebrow.
+/// Compact uppercase Poster section label.
 struct Eyebrow: View {
     let text: String
     var color: Color = Palette.textSecondary
     var body: some View {
-        Text(text)
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(color)
-    }
-}
-
-private struct CardModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .padding(16)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        PosterLabel(text, color: color)
     }
 }
 
 extension View {
-    /// High-contrast filled action, including on iOS 17's prominent-button chrome.
-    func primaryAction() -> some View {
-        self.buttonStyle(.borderedProminent)
-            .tint(Palette.accent)
-            .foregroundStyle(Palette.canvas)
-    }
+    /// Prominent action using the shared Poster treatment.
+    func primaryAction() -> some View { buttonStyle(PosterButtonStyle()) }
 
-    /// Flat surface, no shadow or stroke.
-    func card() -> some View { modifier(CardModifier()) }
+    func card() -> some View { posterCard() }
+
     func screenBackground() -> some View {
         self
             .foregroundStyle(Palette.textPrimary)
@@ -276,7 +263,6 @@ extension View {
             .background(Palette.canvas.ignoresSafeArea())
             .toolbarBackground(Palette.canvas, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
     }
 }

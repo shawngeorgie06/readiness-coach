@@ -1,0 +1,290 @@
+import SwiftUI
+
+/// The Poster redesign (docs/design/poster): paper, ink type, one cobalt
+/// chart block and tomato for what needs attention.
+enum Poster {
+    static let paper = Color.adaptive(light: 0xFDF6EC, dark: 0x17171C)
+    static let ink = Color.adaptive(light: 0x101014, dark: 0xFDF6EC)
+
+    // Brand fills retain their contrast as the surrounding paper changes.
+    static let onCobalt = Color(hex: 0xFDF6EC)
+    static let onTomato = Color(hex: 0x101014)
+    static let cobalt = Color(hex: 0x2E4BFF)
+    static let tomato = Color(hex: 0xFF4D2E)
+    /// Captions and supporting copy on paper.
+    static let inkSoft = Color.adaptive(light: 0x4A4A52, dark: 0xC9C3BB)
+    /// Inactive tab labels.
+    static let inkMuted = Color.adaptive(light: 0x6A6A72, dark: 0xAAA4A0)
+
+    /// Heavy outline on blocks, cards, tags and the main button.
+    static let border: CGFloat = 2.5
+    /// Rule between list rows.
+    static let rule: CGFloat = 2
+    static let radius: CGFloat = 14
+}
+
+/// Archivo Black for headlines and numbers; static Archivo instances for the rest.
+/// Every size scales with Dynamic Type from the text style it stands in for.
+enum PosterFont {
+    enum Weight: String, CaseIterable {
+        case medium = "ArchivoRoman-Medium"
+        case bold = "ArchivoRoman-Bold"
+        case extraBold = "ArchivoRoman-ExtraBold"
+        case black = "ArchivoRoman-Black"
+    }
+
+    static let displayName = "ArchivoBlack-Regular"
+
+    static func display(_ size: CGFloat, relativeTo style: Font.TextStyle = .title) -> Font {
+        .custom(displayName, size: size, relativeTo: style)
+    }
+
+    static func text(_ size: CGFloat, _ weight: Weight, relativeTo style: Font.TextStyle = .body) -> Font {
+        .custom(weight.rawValue, size: size, relativeTo: style)
+    }
+
+    /// The small uppercase label above sections (`.lab` in the mockups).
+    static let label = text(11, .extraBold, relativeTo: .caption)
+}
+
+// MARK: - Ink tones
+
+/// Colors used by status lines, notices and loading placeholders.
+struct InkTones: Equatable {
+    var primary: Color
+    var secondary: Color
+    var tertiary: Color
+    var accent: Color
+    var rule: Color
+    var warn: Color
+    /// Warning text uses ink, with the icon in tomato.
+    var warnText: Color
+    /// Skeleton placeholders.
+    var track: Color
+
+    static let poster = InkTones(
+        primary: Poster.ink, secondary: Poster.inkSoft, tertiary: Poster.inkSoft,
+        accent: Poster.ink, rule: Poster.ink, warn: Poster.tomato, warnText: Poster.ink, track: Poster.ink.opacity(0.08)
+    )
+}
+
+private struct InkTonesKey: EnvironmentKey {
+    static let defaultValue = InkTones.poster
+}
+
+extension EnvironmentValues {
+    var inkTones: InkTones {
+        get { self[InkTonesKey.self] }
+        set { self[InkTonesKey.self] = newValue }
+    }
+}
+
+// MARK: - Components
+
+/// Uppercase tracked label (`.lab`).
+struct PosterLabel: View {
+    let text: String
+    var color = Poster.ink
+
+    init(_ text: String, color: Color = Poster.ink) {
+        self.text = text
+        self.color = color
+    }
+
+    var body: some View {
+        Text(text.uppercased())
+            .font(PosterFont.label)
+            .tracking(0.66)
+            .foregroundStyle(color)
+    }
+}
+
+/// In-content title that can grow independently of the navigation bar.
+struct PosterPageTitle: View {
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title)
+            .textCase(.uppercase)
+            .font(PosterFont.display(36, relativeTo: .largeTitle))
+            .foregroundStyle(Poster.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A three-line uppercase headline with one word on a tilted tomato box.
+struct PosterHeadline: View {
+    let lead: String
+    let highlight: String
+    let tail: String
+    var size: CGFloat = 52
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            line(lead)
+            Text(highlight.uppercased())
+                .font(PosterFont.display(size, relativeTo: .largeTitle))
+                .foregroundStyle(Poster.onTomato)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 1)
+                .background(Poster.tomato)
+                .overlay(Rectangle().strokeBorder(Poster.ink, lineWidth: Poster.border))
+                .rotationEffect(.degrees(-3))
+                .padding(.vertical, 4)
+            line(tail)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(lead) \(highlight) \(tail)")
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func line(_ text: String) -> some View {
+        Text(text.uppercased())
+            .font(PosterFont.display(size, relativeTo: .largeTitle))
+            .foregroundStyle(Poster.ink)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .padding(.vertical, -size * 0.04)
+    }
+}
+
+/// The one round sticker per screen: a cobalt disc tilted 4°.
+struct PosterSticker: View {
+    let top: String
+    let value: String
+    let bottom: String
+    @ScaledMetric(relativeTo: .title) private var diameter: CGFloat = 86
+    /// `diameter` reads the size outside the cap below, so it stops growing there too.
+    private var size: CGFloat { min(diameter, 120) }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(top.uppercased()).font(PosterFont.text(9, .extraBold, relativeTo: .caption2)).tracking(0.6)
+                .lineLimit(1).minimumScaleFactor(0.4)
+            Text(value).font(PosterFont.display(34, relativeTo: .title)).lineLimit(1).minimumScaleFactor(0.6)
+            Text(bottom.uppercased()).font(PosterFont.text(9, .extraBold, relativeTo: .caption2)).tracking(0.6)
+                .lineLimit(1).minimumScaleFactor(0.4)
+        }
+        .foregroundStyle(Poster.onCobalt)
+        // The labels sit near the top and bottom of the disc, where it is narrowest.
+        .frame(maxWidth: size * 0.66, maxHeight: size * 0.8)
+        .frame(width: size, height: size)
+        .background(Poster.cobalt, in: Circle())
+        .overlay(Circle().strokeBorder(Poster.ink, lineWidth: Poster.border))
+        .rotationEffect(.degrees(4))
+        // Past this the labels reach the disc's narrow top and bottom; callers
+        // give the sticker an accessibility label with the full value.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+}
+
+/// A status pill (`.tag`); `alarm` fills it tomato.
+struct PosterTag: View {
+    let text: String
+    var alarm = false
+
+    var body: some View {
+        Text(text.uppercased())
+            .font(PosterFont.text(9.5, .extraBold, relativeTo: .caption2))
+            .tracking(0.6)
+            .foregroundStyle(alarm ? Poster.onTomato : Poster.ink)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(alarm ? Poster.tomato : Color.clear, in: Capsule())
+            .overlay(Capsule().strokeBorder(Poster.ink, lineWidth: Poster.rule))
+    }
+}
+
+/// The main action: tomato, ink outline, hard 5/5 ink shadow. One per screen.
+struct PosterButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed
+        configuration.label
+            .font(PosterFont.text(16, .black, relativeTo: .headline))
+            .foregroundStyle(isEnabled ? Poster.onTomato : Poster.inkMuted)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background(isEnabled ? Poster.tomato : Palette.surfaceHi, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(isEnabled ? Poster.ink : Poster.inkMuted, lineWidth: Poster.border))
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(isEnabled ? Poster.onTomato : .clear)
+                    .offset(x: pressed ? 1 : 5, y: pressed ? 1 : 5)
+            )
+            .offset(x: pressed ? 4 : 0, y: pressed ? 4 : 0)
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+/// Underlined text link (`.lnk`), e.g. "History →".
+struct PosterLinkStyle: ButtonStyle {
+    var color = Poster.ink
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(PosterFont.text(14, .bold, relativeTo: .subheadline))
+            .underline()
+            .foregroundStyle(color)
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .frame(minHeight: Space.target)
+            .contentShape(Rectangle())
+    }
+}
+
+/// Something on the left and a link on the right; stacks them when large text
+/// would otherwise break words.
+struct PosterSplitRow<Leading: View, Trailing: View>: View {
+    @ViewBuilder let leading: Leading
+    @ViewBuilder let trailing: Trailing
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) {
+                leading
+                Spacer(minLength: 8)
+                trailing
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                leading
+                trailing
+            }
+        }
+    }
+}
+
+/// A full-width rule in ink.
+struct PosterRule: View {
+    var weight = Poster.rule
+    var color = Poster.ink
+
+    var body: some View {
+        Rectangle().fill(color).frame(height: weight).accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// The outlined card (`.card` / `.plan`).
+    func posterCard() -> some View {
+        padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Poster.paper, in: RoundedRectangle(cornerRadius: Poster.radius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Poster.radius, style: .continuous).strokeBorder(Poster.ink, lineWidth: Poster.border))
+    }
+
+    /// The cobalt chart block (`.blk`).
+    func posterBlock() -> some View {
+        padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Poster.cobalt, in: RoundedRectangle(cornerRadius: Poster.radius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Poster.radius, style: .continuous).strokeBorder(Poster.ink, lineWidth: Poster.border))
+    }
+}

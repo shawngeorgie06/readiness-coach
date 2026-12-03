@@ -36,6 +36,7 @@ struct TrendsView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: Space.section) {
+                PosterPageTitle("History")
                 if let series, let selected {
                     staleNotice
                     head(selected)
@@ -81,7 +82,6 @@ struct TrendsView: View {
             .padding(.bottom, 24)
         }
         .screenBackground()
-        .navigationTitle("History")
         .sensoryFeedback(.selection, trigger: selectedPointID)
         .onChange(of: rangeIndex) { _, _ in
             selectedPointID = nil
