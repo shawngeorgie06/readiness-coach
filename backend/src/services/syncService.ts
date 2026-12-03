@@ -202,7 +202,7 @@ export async function applySync(
         UPDATE "DailyScore" SET "healthRevision" = ${healthRevision}
         WHERE "userId" = ${payload.userId}
           AND "healthRevision" = ${healthRevision - 1}
-          AND "date"::timestamp < ${cutoff}
+          AND "date"::timestamp < ${cutoff.toISOString()}::timestamp
       `;
     }
   }, { maxWait: 5_000, timeout: 20_000 });

@@ -158,6 +158,34 @@ describe("applySync at backfill volume", () => {
       .toBe(existingUser.healthRevision + 1);
   });
 
+  it.each([
+    ["01:59:59", false],
+    ["02:00:01", true],
+  ])("promotes only scores outside the latest sleep window at %s UTC", async (time, shouldPromote) => {
+    const date = "2026-07-01";
+    await applySync({ userId: USER_ID, samples: buildSamples(1), workouts: [] }, DEFAULTS);
+    await getReadinessHistory(USER_ID, 1, date, -840);
+
+    const at = `2026-07-02T${time}.000Z`;
+    await applySync({
+      userId: USER_ID,
+      samples: [{
+        hkUuid: "boundary-sleep",
+        type: "sleep_analysis",
+        startAt: at,
+        endAt: "2026-07-02T03:00:00.000Z",
+        metadata: { stage: "core" },
+      }],
+      workouts: [],
+    }, DEFAULTS);
+
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: USER_ID } });
+    const score = await prisma.dailyScore.findUniqueOrThrow({
+      where: { userId_date: { userId: USER_ID, date: new Date(date) } },
+    });
+    expect(score.healthRevision === user.healthRevision).toBe(shouldPromote);
+  });
+
   it("cannot recreate an account when an upload overlaps deletion", async () => {
     const payload = { userId: USER_ID, samples: buildSamples(1), workouts: [] };
     await applySync(payload, DEFAULTS);
