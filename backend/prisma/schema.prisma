@@ -15,6 +15,7 @@ model User {
   createdAt      DateTime       @default(now())
   goal           String         @default("recomp")
   sleepNeedHours Float          @default(8)
+  healthRevision Int            @default(0)
   samples        HealthSample[]
   workouts       Workout[]
   dailyScores    DailyScore[]
@@ -75,6 +76,7 @@ model DailyScore {
   recoveryScore Int
   loadScore     Int
   readiness     Int
+  healthRevision Int         @default(-1)
   decision      String
   overrides     Json
   calibrating   Boolean
