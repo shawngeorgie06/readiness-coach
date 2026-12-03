@@ -169,14 +169,16 @@ private struct PosterHeadlineLines: View, Animatable {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(lines.enumerated()), id: \.offset) { index, text in
                 if index == highlight {
-                    Text(text.uppercased())
-                        .font(PosterFont.display(size, relativeTo: .largeTitle))
-                        .foregroundStyle(Poster.onTomato)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
+                    // The word rises in ink with the other lines; the box sweeps
+                    // on behind it, turning the letters it covers dark.
+                    highlighted(text, color: Poster.ink)
+                        .opacity(sweep < 1 ? 1 : 0)
+                        .overlay {
+                            highlighted(text, color: Poster.onTomato)
+                                .mask { Rectangle().scaleEffect(x: sweep, y: 1, anchor: .leading) }
+                        }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 1)
-                        // Only the box sweeps; the word rises with the other lines.
                         .background {
                             Rectangle().fill(Poster.tomato)
                                 .overlay(Rectangle().strokeBorder(Poster.ink, lineWidth: Poster.border))
@@ -191,6 +193,14 @@ private struct PosterHeadlineLines: View, Animatable {
         }
         .opacity(shown)
         .offset(y: 14 * (1 - rise))
+    }
+
+    private func highlighted(_ text: String, color: Color) -> some View {
+        Text(text.uppercased())
+            .font(PosterFont.display(size, relativeTo: .largeTitle))
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
     }
 
     private func line(_ text: String) -> some View {

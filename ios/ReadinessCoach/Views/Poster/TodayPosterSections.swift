@@ -68,7 +68,8 @@ struct TodayTrendBlock: View {
     let retry: () -> Void
     let showHistory: () -> Void
     /// Sleep and readiness history load separately, so each series keeps its
-    /// own entrance and plays it when its data first arrives.
+    /// own entrance. The bars play when sleep arrives; the line waits until
+    /// both have loaded so it never draws ahead of bars still to come.
     @State private var barsEntrance: Double = 0
     @State private var lineEntrance: Double = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -104,8 +105,14 @@ struct TodayTrendBlock: View {
             .padding(.bottom, -10)
         }
         .posterEntrance($barsEntrance, when: trend.hasSleep)
-        .posterEntrance($lineEntrance, when: trend.hasReadiness)
+        .posterEntrance($lineEntrance, when: Self.lineCanEnter(trend: trend, state: state))
         .posterBlock()
+    }
+
+    /// The readiness line plays once it has points and sleep has settled,
+    /// so bars arriving later can't rise under a line already drawn.
+    static func lineCanEnter(trend: TodayTrend, state: State) -> Bool {
+        trend.hasReadiness && !state.isLoading
     }
 
     private func message(_ text: String) -> some View {

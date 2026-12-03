@@ -63,6 +63,20 @@ final class PosterMotionTests: XCTestCase {
         XCTAssertEqual(PosterMotion.endPop(1, lineStart: PosterMotion.lineOnlyStart), 1, accuracy: 0.0001)
     }
 
+    func testTodayLineWaitsForSleepWhenReadinessArrivesFirst() {
+        let history = [ReadinessPoint(date: "2026-12-02", readiness: 70, decision: .maintain,
+                                      sleepScore: 70, recoveryScore: 70, loadScore: 70, calibrating: false)]
+        let trend = TodayTrend(endingOn: "2026-12-03", history: history, sleep: nil, today: "2026-12-03")
+        let sleepPending = TodayTrendBlock.State(history: (true, true, false), sleep: (false, false, false))
+        XCTAssertFalse(TodayTrendBlock.lineCanEnter(trend: trend, state: sleepPending))
+
+        let sleepLoaded = TodayTrendBlock.State(history: (true, true, false), sleep: (true, true, false))
+        XCTAssertTrue(TodayTrendBlock.lineCanEnter(trend: trend, state: sleepLoaded))
+
+        let sleepFailed = TodayTrendBlock.State(history: (true, true, false), sleep: (false, false, true))
+        XCTAssertTrue(TodayTrendBlock.lineCanEnter(trend: trend, state: sleepFailed), "a failed sleep load doesn't hold the line back")
+    }
+
     func testEndDotOvershootsAsItLands() {
         let peak = stride(from: 0.0, through: 1.0, by: 0.01).map(PosterMotion.backOut).max() ?? 0
         XCTAssertGreaterThan(peak, 1)
