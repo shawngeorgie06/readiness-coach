@@ -22,14 +22,22 @@ enum SleepPosterModel {
 
     /// Noon on the day before `day`, where the night dated `day` begins.
     static func nightStart(_ day: String, timeZone: TimeZone) -> Date? {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        let parts = day.prefix(10).split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3,
-              let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2] - 1, hour: 12))
-        else { return nil }
-        return date
+        noonParts(day).flatMap(calendar(timeZone).date(from:))
     }
+
+    /// Year, month and day of the noon a night dated `day` begins at, 12:00.
+    private static func noonParts(_ day: String) -> DateComponents? {
+        let parts = day.prefix(10).split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return DateComponents(year: parts[0], month: parts[1], day: parts[2] - 1, hour: 12)
+    }
+
+    /// A calendar with no clock changes, for counting days between dates.
+    private static let fixed: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar
+    }()
 
     /// Whole minutes after the night's noon, or nil for a missing or unreadable time.
     static func minutes(_ iso: String?, night day: String, timeZone: TimeZone) -> Int? {
@@ -37,12 +45,14 @@ enum SleepPosterModel {
     }
 
     static func minutes(_ date: Date, night day: String, timeZone: TimeZone) -> Int? {
-        let calendar = calendar(timeZone)
-        guard let start = nightStart(day, timeZone: timeZone),
-              let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: start), to: calendar.startOfDay(for: date)).day
+        // Days between the dates on the calendar, not between midnights:
+        // where clocks change at midnight, a day can start at 1 AM.
+        let local = calendar(timeZone).dateComponents([.year, .month, .day, .hour, .minute], from: date)
+        guard let noon = noonParts(day).flatMap(fixed.date(from:)),
+              let today = fixed.date(from: DateComponents(year: local.year, month: local.month, day: local.day)),
+              let days = fixed.dateComponents([.day], from: fixed.startOfDay(for: noon), to: today).day,
+              let hour = local.hour, let minute = local.minute
         else { return nil }
-        let time = calendar.dateComponents([.hour, .minute], from: date)
-        guard let hour = time.hour, let minute = time.minute else { return nil }
         return days * 1440 + hour * 60 + minute - 720
     }
 
@@ -56,16 +66,19 @@ enum SleepPosterModel {
     /// Every instant the clock reads `minutes` after the night's noon,
     /// earliest first: two when clocks go back and the time comes twice,
     /// and the moment of the jump when they go forward past it. Worked out
-    /// from the actual offset change, whatever its size.
+    /// from the zone's offsets around that time, whatever their size.
     static func instants(_ minutes: Int, night day: String, timeZone: TimeZone) -> [Date] {
-        guard let noon = nightStart(day, timeZone: timeZone) else { return [] }
-        // Where the clock would read it if nothing changed after noon.
-        let plain = noon.addingTimeInterval(TimeInterval(minutes * 60))
-        guard let change = timeZone.nextDaylightSavingTimeTransition(after: noon) else { return [plain] }
-        let shift = TimeInterval(timeZone.secondsFromGMT(for: change) - timeZone.secondsFromGMT(for: noon))
-        let shifted = plain.addingTimeInterval(-shift)
-        let found = (plain < change ? [plain] : []) + (shifted >= change ? [shifted] : [])
-        return found.isEmpty ? [change] : found
+        guard let noon = noonParts(day).flatMap(fixed.date(from:)) else { return [] }
+        // The clock reading as if the zone were UTC. Each offset the zone uses
+        // within a day of it gives a candidate; it counts if the zone really
+        // uses that offset then.
+        let reading = noon.addingTimeInterval(TimeInterval(minutes * 60))
+        let offsets = Set([-86_400, 0, 86_400].map { timeZone.secondsFromGMT(for: reading.addingTimeInterval(TimeInterval($0))) })
+        let candidates = offsets.map { (offset: $0, date: reading.addingTimeInterval(TimeInterval(-$0))) }
+        let found = candidates.filter { timeZone.secondsFromGMT(for: $0.date) == $0.offset }.map(\.date).sorted()
+        guard found.isEmpty, let earliest = candidates.map(\.date).min() else { return found }
+        // The clocks jumped past it: the moment they did.
+        return timeZone.nextDaylightSavingTimeTransition(after: earliest).map { [$0] } ?? []
     }
 
     /// How long after the clock last read `usual` you fell asleep at
@@ -96,7 +109,9 @@ enum SleepPosterModel {
         let segments: [HypnogramSegment]
         let start: Date?
         let end: Date?
-        /// The server's totals, less any nap or stray blocks set aside.
+        /// The server's totals; with a nap or stray blocks set aside, the main
+        /// run's own time asleep (unless the server counted time in bed) and
+        /// the server's stage hours less the set-aside blocks.
         let asleepMinutes: Int
         let stages: SleepStages
     }
@@ -105,7 +120,7 @@ enum SleepPosterModel {
     /// asleep, and when it began and ended. With one run, the server's sleep
     /// times and totals stand; with a nap or stray awake blocks as well, the
     /// main run's asleep blocks set the times and the others come off the
-    /// totals. Overlapping records from two sources count once.
+    /// stage totals. Overlapping records from two sources count once.
     static func mainSleep(_ day: SleepDay) -> NightSleep {
         let all = HypnogramSegment.segments(day.timeline)
         var sessions: [[HypnogramSegment]] = []
@@ -136,11 +151,12 @@ enum SleepPosterModel {
         }
         let sleep = main.filter { $0.stage != .awake }
         let others = sessions.indices.filter { $0 != index }.flatMap { sessions[$0] }
-        // The server's totals less the blocks set aside. Its total can be the
-        // whole time in bed when stages are still syncing, so it isn't
-        // replaced by the main run's blocks; they only set a floor.
-        let napMinutes = Int((covered(others.filter { $0.stage != .awake }) / 60).rounded())
-        let asleep = max(Int((covered(sleep) / 60).rounded()), serverTotals.0 - napMinutes)
+        // When the server's total is the blocks' own (to its rounding), the
+        // main run's blocks are the night. When it's more, the server fell
+        // back to time in bed while stages sync; it can't say whether that
+        // covered the nap, so its total stands.
+        let fromBlocks = day.durationHours * 3600 <= covered(all.filter { $0.stage != .awake }) + 60
+        let asleep = fromBlocks ? Int((covered(sleep) / 60).rounded()) : serverTotals.0
         func hours(_ stage: SleepStage, _ server: Double) -> Double {
             let setAside = others.filter { $0.stage == stage }.reduce(0) { $0 + $1.end.timeIntervalSince($1.start) }
             return max(0, server - setAside / 3600)
@@ -529,6 +545,8 @@ struct SleepFortnight: Equatable {
         let isLate: Bool
         /// Real seconds from falling asleep to waking.
         var elapsed: TimeInterval? = nil
+        /// The zone's offset from UTC fell between falling asleep and waking.
+        var offsetFell = false
 
         /// Times that make a bar: both present, and the clock reads later at
         /// waking, or the clocks went back while you slept.
@@ -537,11 +555,11 @@ struct SleepFortnight: Equatable {
             return wake > onset || clocksWentBack
         }
 
-        /// The clock read no later at waking than at falling asleep, after
-        /// sleep long enough to cross a clock change (30 minutes or more).
+        /// The clock read no later at waking than at falling asleep, because
+        /// the clocks went back while you slept.
         var clocksWentBack: Bool {
-            guard let onset, let wake, let elapsed else { return false }
-            return wake <= onset && elapsed >= 30 * 60
+            guard let onset, let wake, let elapsed, elapsed > 0 else { return false }
+            return wake <= onset && offsetFell
         }
 
         /// Where the bar ends on the clock axis: the wake time. When the
@@ -575,8 +593,13 @@ struct SleepFortnight: Equatable {
                 late = lateness.minutes >= SleepPoster.lateMinutes
             }
             var elapsed: TimeInterval?
-            if let start = sleep.start, let end = sleep.end { elapsed = end.timeIntervalSince(start) }
-            return Night(date: date, onset: onset, wake: wake, asleepMinutes: sleep.asleepMinutes, isLate: late, elapsed: elapsed)
+            var offsetFell = false
+            if let start = sleep.start, let end = sleep.end {
+                elapsed = end.timeIntervalSince(start)
+                offsetFell = timeZone.secondsFromGMT(for: end) < timeZone.secondsFromGMT(for: start)
+            }
+            return Night(date: date, onset: onset, wake: wake, asleepMinutes: sleep.asleepMinutes, isLate: late,
+                         elapsed: elapsed, offsetFell: offsetFell)
         }
         self.usualOnset = usualOnset
         self.usualWake = usualWake

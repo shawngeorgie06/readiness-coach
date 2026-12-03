@@ -293,7 +293,8 @@ final class PosterSleepTests: XCTestCase {
 
     func testANapDoesntUndoTheInBedTotal() throws {
         // Stages are still syncing: 53 minutes overnight so far, but the
-        // server counted the 8 hours in bed. The 20-minute nap comes off that.
+        // server counted the 8 hours in bed. Whether that took in the nap
+        // isn't known, so the total stands.
         let timeline = """
         [{"stage":"core","startAt":"2026-10-20T15:00:00Z","endAt":"2026-10-20T15:20:00Z","hours":0.33},
          {"stage":"core","startAt":"2026-10-20T23:00:00Z","endAt":"2026-10-20T23:53:00Z","hours":0.88}]
@@ -301,9 +302,20 @@ final class PosterSleepTests: XCTestCase {
         let day = try night("2026-10-21", hours: 8, start: "2026-10-20T15:00:00Z", end: "2026-10-20T23:53:00Z",
                             stages: (0, 0, 1.21, 0), timeline: timeline)
         let poster = try XCTUnwrap(SleepPoster(days: [day], currentDay: "2026-10-21", timeZone: utc))
-        XCTAssertEqual(poster.asleepMinutes, 460)
+        XCTAssertEqual(poster.asleepMinutes, 480)
         let fortnight = SleepFortnight(days: [day], endingOn: "2026-10-21", usualOnset: nil, usualWake: nil, timeZone: utc)
         XCTAssertEqual(fortnight.shortNights, 0)
+    }
+
+    func testANapComesOffWithoutRounding() throws {
+        // Seven hours overnight and a 25-second nap: the server rounds to 7.01 hours.
+        let timeline = """
+        [{"stage":"core","startAt":"2026-10-20T15:00:00Z","endAt":"2026-10-20T15:00:25Z","hours":0.01},
+         {"stage":"core","startAt":"2026-10-20T23:00:00Z","endAt":"2026-10-21T06:00:00Z","hours":7}]
+        """
+        let day = try night("2026-10-21", hours: 7.01, start: "2026-10-20T15:00:00Z", end: "2026-10-21T06:00:00Z",
+                            stages: (0, 0, 7.01, 0), timeline: timeline)
+        XCTAssertEqual(SleepPosterModel.mainSleep(day).asleepMinutes, 420)
     }
 
     func testStrayAwakeBlocksComeOffTheAwakeRow() throws {
@@ -387,11 +399,35 @@ final class PosterSleepTests: XCTestCase {
         let forward = try XCTUnwrap(SleepPosterModel.lateness(try XCTUnwrap(iso.date(from: "2026-10-03T16:00:00Z")),
                                                               usual: 855, night: "2026-10-04", timeZone: lordHowe))
         XCTAssertEqual(forward.minutes, 30)
+        // A time before noon on a night after the spring change still reads
+        // the clock as it was then: 1:55 AM EST on Mar 8, before the jump.
+        XCTAssertEqual(SleepPosterModel.date(-605, night: "2026-03-09", timeZone: newYork), iso.date(from: "2026-03-08T06:55:00Z"))
         // Earlier than usual stays negative.
         XCTAssertEqual(try late("2026-10-21T02:30:00Z", usual: 660, night: "2026-10-21").0, -30)
     }
 
     // MARK: Two weeks
+
+    func testAMidnightClockChangeKeepsTheNight() throws {
+        // Havana springs forward at midnight, so Mar 8, 2026 began at 1 AM.
+        // The next night, 11 PM to 7 AM, is still an eight-hour bar.
+        let havana = TimeZone(identifier: "America/Havana")!
+        XCTAssertEqual(SleepPosterModel.minutes("2026-03-09T03:00:00Z", night: "2026-03-09", timeZone: havana), 660)
+        XCTAssertEqual(SleepPosterModel.minutes("2026-03-09T11:00:00Z", night: "2026-03-09", timeZone: havana), 1140)
+        let day = try night("2026-03-09", hours: 8, start: "2026-03-09T03:00:00Z", end: "2026-03-09T11:00:00Z")
+        let fortnight = SleepFortnight(days: [day], endingOn: "2026-03-09", usualOnset: nil, usualWake: nil, timeZone: havana)
+        XCTAssertFalse(fortnight.nights.last?.clocksWentBack ?? true)
+        XCTAssertEqual(fortnight.nights.last?.barEnd, 1140)
+    }
+
+    func testAShortSleepAcrossAHalfHourFallBackIsMarked() throws {
+        // Lord Howe: the first 1:55 AM to the second 1:40 AM, 15 minutes.
+        let lordHowe = TimeZone(identifier: "Australia/Lord_Howe")!
+        let day = try night("2026-04-05", hours: 0.25, start: "2026-04-04T14:55:00Z", end: "2026-04-04T15:10:00Z")
+        let fortnight = SleepFortnight(days: [day], endingOn: "2026-04-05", usualOnset: nil, usualWake: nil, timeZone: lordHowe)
+        XCTAssertTrue(fortnight.nights.last?.clocksWentBack ?? false)
+        XCTAssertTrue(fortnight.nightLabels[0].contains("after the clocks went back"))
+    }
 
     func testASleepAcrossTheFallBackStillHasABar() throws {
         let newYork = TimeZone(identifier: "America/New_York")!
