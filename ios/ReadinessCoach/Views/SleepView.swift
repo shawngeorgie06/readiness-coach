@@ -38,6 +38,7 @@ struct SleepView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.section) {
+                    PosterPageTitle("Sleep")
                     PillarHead(
                         model: PillarHeadModel(
                             pillar: .sleep,

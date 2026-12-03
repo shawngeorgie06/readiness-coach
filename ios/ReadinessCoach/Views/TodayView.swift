@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The decision in Poster style (docs/design/poster): the headline and readiness
 /// sticker, the last four weeks, what's driving today, and the plan. Cream with
-/// ink type; everything pushed or presented from here stays dark.
+/// ink type and a cobalt history block.
 struct TodayView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var sync: SyncService
@@ -123,11 +123,10 @@ struct TodayView: View {
                     id: request.focus, namespace: coachZoom,
                     enabled: request.fromNumber && !reduceMotion
                 ))
-                .preferredColorScheme(.dark)
             }
             .sheet(isPresented: $showScoringDrivers) {
                 if let today = sync.today {
-                    ScoringDriversSheet(pillars: today.pillars).preferredColorScheme(.dark)
+                    ScoringDriversSheet(pillars: today.pillars)
                 }
             }
             .sheet(item: $healthRequestError) { error in
@@ -138,7 +137,6 @@ struct TodayView: View {
                     tone: .danger,
                     context: "Health connection"
                 )
-                .preferredColorScheme(.dark)
             }
             .task { healthStatus = await health.accessStatus() }
             .task(id: trendTaskID) { await loadTrend(trendTaskID) }
@@ -151,9 +149,6 @@ struct TodayView: View {
             }
             .onChange(of: sync.lastSyncSummary) { _, _ in
                 Task { healthStatus = await health.accessStatus() }
-            }
-            .onChange(of: showHistory || showSettings, initial: true) { _, pushed in
-                tabs.todayOnRoot = !pushed
             }
         }
     }

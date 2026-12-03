@@ -33,15 +33,16 @@ struct RootView: View {
                         }
                     }
             } else {
-                OnboardingView().preferredColorScheme(.dark)
+                OnboardingView()
             }
         }
         .tint(Palette.accent)
+        .preferredColorScheme(.light)
     }
 }
 
 /// Four tabs: the decision, then one per pillar of the score. The system tab
-/// bar is hidden for the Poster text bar, which goes cream with Today's root.
+/// bar is hidden for the shared Poster text bar.
 struct MainTabView: View {
     // Optional preselected tab (used for testing/screenshots): SIMCTL_CHILD_START_TAB=n.
     @StateObject private var tabs = TabRouter(
@@ -56,11 +57,9 @@ struct MainTabView: View {
             tab(.train) { TrainView() }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            PosterTabBar(selection: $tabs.selection, poster: tabs.isPoster)
+            PosterTabBar(selection: $tabs.selection)
         }
         .environmentObject(tabs)
-        .tint(Palette.accent)
-        .preferredColorScheme(tabs.isPoster ? .light : .dark)
     }
 
     private func tab(_ tab: AppTab, @ViewBuilder content: () -> some View) -> some View {
@@ -113,14 +112,9 @@ final class TabRouter: ObservableObject {
             PerfSignpost.beginTabSwitch(to: tab.perfName)
         }
     }
-    /// False while History or Settings is pushed on Today, so the dark
-    /// screens get a light status bar and a dark tab bar.
-    @Published var todayOnRoot = true
     init(initial: Int = 0) { selection = initial }
     func go(to tab: AppTab) { selection = tab.rawValue }
 
-    /// Today's root screen is the only Poster screen so far.
-    var isPoster: Bool { selection == AppTab.today.rawValue && todayOnRoot }
 }
 
 /// Shared helpers for date-based chart axes (auto-thinned, formatted labels).

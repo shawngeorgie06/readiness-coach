@@ -89,7 +89,7 @@ private struct SheetHeading: View {
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Palette.textSecondary)
                 Text(title)
-                    .font(.largeTitle.weight(.heavy).width(.condensed))
+                    .font(PosterFont.display(34, relativeTo: .largeTitle))
                     .foregroundStyle(Palette.textPrimary)
                     .accessibilityAddTraits(.isHeader)
             }
@@ -222,8 +222,7 @@ extension View {
             .scrollContentBackground(.hidden)
             .background(Palette.surface.ignoresSafeArea())
             .toolbarBackground(Palette.surface, for: .navigationBar)
-            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbarColorScheme(.light, for: .navigationBar)
             .presentationBackground(Palette.surface)
-            .preferredColorScheme(.dark)
     }
 }

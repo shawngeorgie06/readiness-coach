@@ -243,25 +243,13 @@ final class PosterTodayTests: XCTestCase {
 
     func testPosterWarningTitlesAreInk() {
         XCTAssertEqual(StatusItem.offline.textColor(.poster), Poster.ink)
-        XCTAssertEqual(StatusItem.offline.textColor(.dark), Palette.warn)
         XCTAssertEqual(StatusItem.healthCheck.textColor(.poster), Poster.ink)
     }
 
     func testStatusColorsFollowTheScreensInk() {
         XCTAssertEqual(StatusItem.offline.color(.poster), Poster.tomato)
-        XCTAssertEqual(StatusItem.offline.color(.dark), Palette.warn)
         XCTAssertEqual(StatusItem.healthCheck.color(.poster), Poster.ink)
         XCTAssertEqual(StatusItem.aging(relative: "2h ago").color(.poster), Poster.inkSoft)
-    }
-
-    func testOnlyTodaysRootIsPoster() {
-        let tabs = TabRouter(initial: AppTab.today.rawValue)
-        XCTAssertTrue(tabs.isPoster)
-        tabs.todayOnRoot = false
-        XCTAssertFalse(tabs.isPoster, "History and Settings stay dark")
-        tabs.todayOnRoot = true
-        tabs.go(to: .train)
-        XCTAssertFalse(tabs.isPoster)
     }
 
     // MARK: Fixtures

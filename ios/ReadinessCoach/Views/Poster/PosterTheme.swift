@@ -1,8 +1,7 @@
 import SwiftUI
 
 /// The Poster redesign (docs/design/poster): cream paper, ink type, one cobalt
-/// chart block, tomato for what needs attention. Today uses it now; the pillar
-/// tabs keep `Palette` until they are rebuilt.
+/// chart block and tomato for what needs attention.
 enum Poster {
     static let cream = Color(hex: 0xFDF6EC)
     static let ink = Color(hex: 0x101014)
@@ -46,8 +45,7 @@ enum PosterFont {
 
 // MARK: - Ink tones
 
-/// Text colors for components shared between dark screens and Poster screens
-/// (status line, notices, rules). Dark by default; Poster screens set `.poster`.
+/// Colors used by status lines, notices and loading placeholders.
 struct InkTones: Equatable {
     var primary: Color
     var secondary: Color
@@ -60,11 +58,6 @@ struct InkTones: Equatable {
     /// Skeleton placeholders.
     var track: Color
 
-    static let dark = InkTones(
-        primary: Palette.textPrimary, secondary: Palette.textSecondary, tertiary: Palette.textTertiary,
-        accent: Palette.accent, rule: Palette.hairline, warn: Palette.warn, warnText: Palette.warn, track: Palette.track
-    )
-
     static let poster = InkTones(
         primary: Poster.ink, secondary: Poster.inkSoft, tertiary: Poster.inkSoft,
         accent: Poster.ink, rule: Poster.ink, warn: Poster.tomato, warnText: Poster.ink, track: Poster.ink.opacity(0.08)
@@ -72,7 +65,7 @@ struct InkTones: Equatable {
 }
 
 private struct InkTonesKey: EnvironmentKey {
-    static let defaultValue = InkTones.dark
+    static let defaultValue = InkTones.poster
 }
 
 extension EnvironmentValues {
@@ -99,6 +92,22 @@ struct PosterLabel: View {
             .font(PosterFont.label)
             .tracking(0.66)
             .foregroundStyle(color)
+    }
+}
+
+/// In-content title that can grow independently of the navigation bar.
+struct PosterPageTitle: View {
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title)
+            .textCase(.uppercase)
+            .font(PosterFont.display(36, relativeTo: .largeTitle))
+            .foregroundStyle(Poster.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -189,6 +198,8 @@ struct PosterTag: View {
 
 /// The main action: tomato, ink outline, hard 5/5 ink shadow. One per screen.
 struct PosterButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         let pressed = configuration.isPressed
         configuration.label
@@ -198,11 +209,11 @@ struct PosterButtonStyle: ButtonStyle {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 54)
-            .background(Poster.tomato, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(isEnabled ? Poster.tomato : Palette.surfaceHi, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Poster.ink, lineWidth: Poster.border))
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Poster.ink)
+                    .fill(isEnabled ? Poster.ink : .clear)
                     .offset(x: pressed ? 1 : 5, y: pressed ? 1 : 5)
             )
             .offset(x: pressed ? 4 : 0, y: pressed ? 4 : 0)

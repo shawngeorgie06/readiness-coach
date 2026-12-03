@@ -35,6 +35,7 @@ struct BodyView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.section) {
+                    PosterPageTitle("Recovery")
                     PillarHead(
                         model: PillarHeadModel(pillar: .recovery, today: store.today.value, currentDay: store.currentDay.date),
                         isLoading: store.today.value == nil && store.today.error == nil

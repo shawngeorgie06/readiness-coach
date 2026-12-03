@@ -19,7 +19,7 @@ final class PaletteContrastTests: XCTestCase {
         return (values[1] + 0.05) / (values[0] + 0.05)
     }
 
-    func testTextMeetsAAOnEveryDarkSurface() {
+    func testTextMeetsAAOnEveryPosterSurface() {
         for surface in [Palette.canvas, Palette.surface, Palette.surfaceHi] {
             for text in [Palette.textPrimary, Palette.textSecondary, Palette.textTertiary] {
                 XCTAssertGreaterThanOrEqual(contrast(text, surface), 4.5)
@@ -28,7 +28,8 @@ final class PaletteContrastTests: XCTestCase {
     }
 
     func testProminentActionLabelHasContrast() {
-        XCTAssertGreaterThanOrEqual(contrast(Palette.canvas, Palette.accent), 4.5)
+        XCTAssertGreaterThanOrEqual(contrast(Poster.ink, Poster.tomato), 4.5)
+        XCTAssertGreaterThanOrEqual(contrast(Poster.cream, Poster.cobalt), 4.5)
     }
 
     func testPillarMarksHaveContrastAgainstSurface() {
@@ -39,7 +40,7 @@ final class PaletteContrastTests: XCTestCase {
 
     func testSleepPillTextHasAAContrastAgainstItsTintedFill() {
         // .sleep fill is 14% of the mark hue over Palette.surface.
-        let fill = Color(hex: 0x262637)
+        let fill = Color(hex: 0xE0DEEF)
         XCTAssertGreaterThanOrEqual(contrast(Pill("Sleep", tone: .sleep).textColor, fill), 4.5)
     }
 

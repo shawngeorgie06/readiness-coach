@@ -36,6 +36,7 @@ struct TrainView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Space.section) {
+                    PosterPageTitle("Train")
                     PillarHead(
                         model: PillarHeadModel(
                             pillar: .load,

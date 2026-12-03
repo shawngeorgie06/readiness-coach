@@ -142,7 +142,7 @@ struct OnboardingView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Readiness Coach")
-                .font(.largeTitle.weight(.heavy).width(.condensed))
+                .font(PosterFont.display(34, relativeTo: .largeTitle))
                 .foregroundStyle(Palette.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             Text("One score each morning locks the call: Push, Maintain or Recover. The coach only explains it.")

@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// The anchor of every screen: a huge condensed numeral on the left, the
-/// uppercase verdict word and a one-line meaning to its right. Stacks
+/// A score sticker, verdict and a short explanation. Stacks
 /// vertically at accessibility text sizes. Tapping, when offered, is one
 /// target for the whole head.
 struct ScoreHead: View {
@@ -19,9 +18,7 @@ struct ScoreHead: View {
     var accessibilityHint: String?
     var action: (() -> Void)?
 
-    @ScaledMetric(relativeTo: .largeTitle) private var numeralSize: CGFloat = 84
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if let action {
@@ -43,7 +40,11 @@ struct ScoreHead: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
             : AnyLayout(HStackLayout(alignment: .center, spacing: 18))
         return layout {
-            numeral
+            PosterSticker(
+                top: "Score",
+                value: score.map { "\(Int($0.rounded()))" } ?? "—",
+                bottom: "of 100"
+            )
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     Text(verdict.uppercased())
@@ -75,18 +76,5 @@ struct ScoreHead: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-    }
-
-    private var numeral: some View {
-        Text(score.map { "\(Int($0.rounded()))" } ?? "—")
-            .font(Typeface.numeral(min(numeralSize, 132)))
-            .foregroundStyle(Palette.textPrimary)
-            .lineLimit(1)
-            .fixedSize()
-            .contentTransition(reduceMotion ? .identity : .numericText(value: score ?? 0))
-            .animation(reduceMotion ? nil : .snappy, value: score)
-            // Compressed numerals carry tall built-in leading; trim it so the
-            // head sits tight to the verdict.
-            .padding(.vertical, -numeralSize * 0.08)
     }
 }

@@ -36,6 +36,7 @@ struct TrendsView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: Space.section) {
+                PosterPageTitle("History")
                 if let series, let selected {
                     staleNotice
                     head(selected)
