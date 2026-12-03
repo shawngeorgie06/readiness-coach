@@ -30,6 +30,10 @@ final class PaletteContrastTests: XCTestCase {
     func testProminentActionLabelHasContrast() {
         XCTAssertGreaterThanOrEqual(contrast(Poster.ink, Poster.tomato), 4.5)
         XCTAssertGreaterThanOrEqual(contrast(Poster.cream, Poster.cobalt), 4.5)
+        XCTAssertGreaterThanOrEqual(contrast(Poster.cream, Palette.danger), 4.5)
+        for band in [ScoreBand.mid, .low] {
+            XCTAssertGreaterThanOrEqual(contrast(band.numeralColor, Poster.cream), 4.5)
+        }
     }
 
     func testPillarMarksHaveContrastAgainstSurface() {

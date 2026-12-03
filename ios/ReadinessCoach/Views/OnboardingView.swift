@@ -120,7 +120,7 @@ struct OnboardingView: View {
                         Task { await finish() }
                     } label: {
                         HStack(spacing: 8) {
-                            if isFinishing { ProgressView().tint(Palette.canvas) }
+                            if isFinishing { ProgressView().tint(Poster.ink) }
                             Text(isFinishing ? "Syncing…" : "Start & sync")
                         }
                         .frame(maxWidth: .infinity, minHeight: 30)

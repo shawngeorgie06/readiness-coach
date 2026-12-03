@@ -73,7 +73,7 @@ struct TrainView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 24)
             }
-            .pillarScreen(title: "Train", day: store.currentDay.date)
+            .pillarScreen(day: store.currentDay.date)
             .sensoryFeedback(.success, trigger: refreshCount)
             .sheet(item: $selectedWorkout) { WorkoutDetailSheet(workout: $0) }
             .task(id: store.taskID(.train)) { await store.refresh(.train) }

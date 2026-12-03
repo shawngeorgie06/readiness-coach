@@ -201,7 +201,8 @@ final class AppSettings: ObservableObject {
         sessionToken = response.sessionToken
     }
 
-    /// Clear the session and return the app to the sign-in screen.
+    /// Clear the session. Keep the upload watermark and pending flag so
+    /// signing back into the same account can resume.
     func signOut() {
         sessionToken = nil
         appleDisplayName = nil

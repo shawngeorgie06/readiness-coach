@@ -82,7 +82,6 @@ struct TrendsView: View {
             .padding(.bottom, 24)
         }
         .screenBackground()
-        .navigationTitle("History")
         .sensoryFeedback(.selection, trigger: selectedPointID)
         .onChange(of: rangeIndex) { _, _ in
             selectedPointID = nil

@@ -309,6 +309,30 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertEqual(sync.healthSettledDay, store.currentDay)
     }
 
+    func testInterruptedUploadStaysPendingAfterSignOutAndRelaunch() async {
+        signIn("a", token: "sA")
+        server.holdUploads = true
+        let run = Task { await sync.syncNow(settings) }
+        await waitUntil { self.server.uploads.count == 1 }
+
+        settings.signOut()
+        StoreActivation.reset(store, legacyURL: legacyURL)
+        server.holdUploads = false
+        let stopped = await run.value
+        XCTAssertEqual(stopped, .stopped)
+
+        settings = AppSettings(defaults: UserDefaults(suiteName: suiteName)!)
+        sync = SyncService(store: store, health: health, connect: { [server] in server!.client(for: $0.userId) })
+        signIn("a", token: "sA")
+        health.readFails = true
+        let failed = await sync.syncNow(settings)
+        XCTAssertEqual(failed, .failed)
+        XCTAssertNil(sync.healthSettledDay)
+
+        settings.apiBaseURL = "https://another.example.test"
+        XCTAssertFalse(settings.hasPendingHealthUpload)
+    }
+
     func testHealthReadFailureBesideAFreshScoreFails() async {
         signIn("a", token: "sA")
         health.readFails = true
@@ -458,6 +482,7 @@ final class SyncServiceTests: XCTestCase {
         XCTAssertEqual(server.uploads.map(\.userId), ["a"], "only the chunk already sent")
         XCTAssertEqual(server.todayUsers, ["a"], "no final refresh")
         XCTAssertNil(settings.lastSyncAt, "user b gets no watermark from user a's upload")
+        XCTAssertFalse(settings.hasPendingHealthUpload)
         XCTAssertEqual(settings.lastRefreshAt, refreshedBeforeSwitch)
         XCTAssertNil(sync.today)
         XCTAssertNil(sync.lastSyncSummary)

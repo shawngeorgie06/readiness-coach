@@ -69,7 +69,7 @@ struct BodyView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 24)
             }
-            .pillarScreen(title: "Recovery", day: store.currentDay.date)
+            .pillarScreen(day: store.currentDay.date)
             .sensoryFeedback(.success, trigger: refreshCount)
             .task(id: store.taskID(.body)) { await store.refresh(.body) }
             .onAppear { if perfContentReady { PerfSignpost.endTabSwitchIfNeeded(tab: "recovery") } }

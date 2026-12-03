@@ -39,7 +39,6 @@ struct SettingsView: View {
             .padding(.top, 8)
             .padding(.bottom, 24)
         }
-        .navigationTitle("Settings")
         .screenBackground()
         .task { await refreshHealthStatus() }
         .onChange(of: scenePhase) { _, phase in

@@ -243,6 +243,8 @@ final class SyncService: ObservableObject {
         case .readFailed(let error):
             applyHealthReadFailure(error)
         case .unavailable:
+            // Use the server score locally. Only a successful read can clear
+            // a pending upload saved by an earlier run.
             lastSyncSummary = "HealthKit unavailable — showing server data only."
             healthSynced = true
         case nil:

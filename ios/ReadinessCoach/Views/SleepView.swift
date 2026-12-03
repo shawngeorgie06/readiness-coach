@@ -79,7 +79,7 @@ struct SleepView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 24)
             }
-            .pillarScreen(title: "Sleep", day: store.currentDay.date)
+            .pillarScreen(day: store.currentDay.date)
             .sensoryFeedback(.success, trigger: refreshCount)
             .task(id: store.taskID(key)) { await store.refresh(key) }
             .onAppear { if perfContentReady { PerfSignpost.endTabSwitchIfNeeded(tab: "sleep") } }

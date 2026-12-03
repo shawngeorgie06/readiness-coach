@@ -204,13 +204,13 @@ struct PosterButtonStyle: ButtonStyle {
         let pressed = configuration.isPressed
         configuration.label
             .font(PosterFont.text(16, .black, relativeTo: .headline))
-            .foregroundStyle(Poster.ink)
+            .foregroundStyle(isEnabled ? Poster.ink : Poster.inkMuted)
             .multilineTextAlignment(.center)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 54)
             .background(isEnabled ? Poster.tomato : Palette.surfaceHi, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Poster.ink, lineWidth: Poster.border))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(isEnabled ? Poster.ink : Poster.inkMuted, lineWidth: Poster.border))
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(isEnabled ? Poster.ink : .clear)
