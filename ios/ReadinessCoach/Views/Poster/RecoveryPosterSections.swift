@@ -502,7 +502,7 @@ struct RecoveryCoachCard: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 6)
                 .accessibilityAddTraits(.isHeader)
-            Text("The coach sees today's HRV, resting heart rate and your usual ranges.")
+            Text("The coach sees the HRV, resting heart rate and usual ranges behind this score.")
                 .font(PosterFont.text(15, .medium))
                 .foregroundStyle(Poster.ink)
                 .lineSpacing(3)
