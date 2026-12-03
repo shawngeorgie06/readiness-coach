@@ -261,6 +261,82 @@ describe("backend API integration", () => {
       .expect(404, { error: "user_not_found" });
   });
 
+  it("plans, moves, undoes, keeps and deletes a session, scoped to its user", async () => {
+    await request(app).post("/v1/sync").set("Authorization", authorization).send(syncPayload).expect(200);
+
+    await request(app)
+      .post("/v1/plans")
+      .set("Authorization", authorization)
+      .send({ date: "2026-07-11", title: "Hard intervals", minutes: 0, effort: "hard" })
+      .expect(400, { error: "invalid_plan" });
+
+    const created = await request(app)
+      .post("/v1/plans")
+      .set("Authorization", authorization)
+      .send({ date: "2026-07-11", title: "  Hard intervals ", minutes: 52, effort: "hard" })
+      .expect(201);
+    expect(created.body).toMatchObject({
+      date: "2026-07-11", title: "Hard intervals", minutes: 52, effort: "hard", movedFrom: null, kept: false,
+    });
+    const id = created.body.id as string;
+
+    const moved = await request(app)
+      .patch(`/v1/plans/${id}`)
+      .set("Authorization", authorization)
+      .send({ date: "2026-07-12", movedFrom: "2026-07-11" })
+      .expect(200);
+    expect(moved.body).toMatchObject({ date: "2026-07-12", movedFrom: "2026-07-11" });
+
+    const listed = await request(app)
+      .get("/v1/plans?from=2026-07-10&to=2026-07-16")
+      .set("Authorization", authorization)
+      .expect(200);
+    expect(listed.headers["cache-control"]).toBe("private, no-store");
+    expect(listed.body.data.map((plan: { id: string }) => plan.id)).toEqual([id]);
+
+    const undone = await request(app)
+      .patch(`/v1/plans/${id}`)
+      .set("Authorization", authorization)
+      .send({ date: "2026-07-11", movedFrom: null })
+      .expect(200);
+    expect(undone.body).toMatchObject({ date: "2026-07-11", movedFrom: null });
+
+    const kept = await request(app)
+      .patch(`/v1/plans/${id}`)
+      .set("Authorization", authorization)
+      .send({ kept: true })
+      .expect(200);
+    expect(kept.body.kept).toBe(true);
+
+    await prisma.user.create({ data: { id: "someone-else" } });
+    const theirs = await prisma.plannedSession.create({
+      data: { userId: "someone-else", date: new Date("2026-07-11T00:00:00.000Z"), title: "Theirs", minutes: 30, effort: "easy" },
+    });
+    await request(app)
+      .patch(`/v1/plans/${theirs.id}`)
+      .set("Authorization", authorization)
+      .send({ kept: true })
+      .expect(404, { error: "plan_not_found" });
+    await request(app).delete(`/v1/plans/${theirs.id}`).set("Authorization", authorization).expect(404);
+    const outside = await request(app)
+      .get("/v1/plans?from=2026-07-10&to=2026-07-16")
+      .set("Authorization", authorization)
+      .expect(200);
+    expect(outside.body.data.map((plan: { id: string }) => plan.id)).toEqual([id]);
+    expect((await prisma.plannedSession.findUnique({ where: { id: theirs.id } }))?.kept).toBe(false);
+
+    await request(app).delete(`/v1/plans/${id}`).set("Authorization", authorization).expect(204);
+    await request(app).delete(`/v1/plans/${id}`).set("Authorization", authorization).expect(404);
+  });
+
+  it("refuses to plan before the user has synced", async () => {
+    await request(app)
+      .post("/v1/plans")
+      .set("Authorization", authorization)
+      .send({ date: "2026-07-11", title: "Easy run", minutes: 30, effort: "easy" })
+      .expect(404, { error: "user_not_found" });
+  });
+
   it("deletes a user and all associated data", async () => {
     const payloadWithWorkout = {
       ...syncPayload,
@@ -293,6 +369,11 @@ describe("backend API integration", () => {
     expect(
       await prisma.advisorNote.count({ where: { userId: syncPayload.userId } }),
     ).toBe(1);
+    await request(app)
+      .post("/v1/plans")
+      .set("Authorization", authorization)
+      .send({ date: "2026-07-11", title: "Easy run", minutes: 30, effort: "easy" })
+      .expect(201);
 
     await request(app)
       .delete(`/v1/user?userId=${syncPayload.userId}`)
@@ -311,6 +392,9 @@ describe("backend API integration", () => {
     ).toBe(0);
     expect(
       await prisma.advisorNote.count({ where: { userId: syncPayload.userId } }),
+    ).toBe(0);
+    expect(
+      await prisma.plannedSession.count({ where: { userId: syncPayload.userId } }),
     ).toBe(0);
 
     await request(app)

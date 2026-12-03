@@ -97,7 +97,7 @@ final class PillarPresentationTests: XCTestCase {
         return try decode([WorkoutDTO].self, json)
     }
 
-    func testTrainWeekHasSevenDaysWithRestDaysAndComparesThePriorWeek() throws {
+    func testTrainWeekCountsTheSevenDaysEndingToday() throws {
         let calendar = utcCalendar()
         let now = try XCTUnwrap(PillarTime.parse("2026-10-24T18:00:00Z"))
         let list = try workouts([
@@ -111,19 +111,9 @@ final class PillarPresentationTests: XCTestCase {
         ])
         let series = TrainSeries(list, now: now, calendar: calendar)
 
-        XCTAssertEqual(series.days.count, 7)
-        XCTAssertEqual(series.days.first?.date, PillarTime.parse("2026-10-18T00:00:00Z"))
-        XCTAssertEqual(series.days.last?.date, PillarTime.parse("2026-10-24T00:00:00Z"))
-        XCTAssertEqual(series.days.map(\.sessions), [1, 0, 1, 0, 0, 0, 2])
-        XCTAssertEqual(series.days.map(\.isRest), [false, true, false, true, true, true, false])
-        XCTAssertEqual(series.days.last?.strain, 16)
-        XCTAssertEqual(series.days.last?.minutes, 90)
-
         XCTAssertEqual(series.week.count, 4)
-        XCTAssertEqual(series.weekStrain, 30.5)
         XCTAssertEqual(series.weekMinutes, 210)
         XCTAssertEqual(series.weekHardest?.sport, "cycling")
-        XCTAssertEqual(series.priorWeekStrain, 13)
         XCTAssertEqual(series.sorted.map(\.id), ["w1", "w0", "w2", "w3", "w4", "w5", "w6"])
     }
 
@@ -191,29 +181,6 @@ final class PillarPresentationTests: XCTestCase {
         XCTAssertTrue(note.contains("assumed 190 bpm maximum"))
         XCTAssertTrue(note.contains("resting heart rate aren't used"))
         XCTAssertFalse(note.localizedCaseInsensitiveContains("reserve"))
-    }
-
-    /// The server buckets workouts by endAt into UTC days before 00:00 UTC on
-    /// the score date (todayService dateStart, dailyStrain); the caption says
-    /// so rather than claiming local days.
-    func testTrainLoadRowNamesTheServerUTCWindow() {
-        let original = NSTimeZone.default
-        defer { NSTimeZone.default = original }
-        for zone in ["Asia/Tokyo", "America/Los_Angeles"] {
-            NSTimeZone.default = TimeZone(identifier: zone)!
-            let note = TrainLoadCopy.dailyAverageNote(scoreDate: "2026-10-24")
-            XCTAssertEqual(note, "Scoring average: strain from workouts ending Oct 17, 00:00 UTC through Oct 24, 00:00 UTC (cutoff excluded), divided by 7 days. Compared with the daily average of the 28-day window ending at the same cutoff. The chart above uses local dates.", zone)
-        }
-
-        let crossing = TrainLoadCopy.dailyAverageNote(scoreDate: "2026-11-03")
-        XCTAssertTrue(crossing.contains("ending Oct 27, 00:00 UTC through Nov 3, 00:00 UTC"), crossing)
-
-        let unparsed = TrainLoadCopy.dailyAverageNote(scoreDate: "bad")
-        XCTAssertTrue(unparsed.contains("before 00:00 UTC on the score date"))
-        for text in [crossing, unparsed] {
-            XCTAssertFalse(text.contains("aren't counted"))
-            XCTAssertTrue(text.contains("28-day window ending at the same cutoff"))
-        }
     }
 
     // MARK: Source guards

@@ -20,6 +20,7 @@ model User {
   workouts       Workout[]
   dailyScores    DailyScore[]
   advisorNotes   AdvisorNote[]
+  plannedSessions PlannedSession[]
   settings       Json?
   appleSub    String? @unique
   email       String?
@@ -98,4 +99,22 @@ model AdvisorNote {
   createdAt DateTime @default(now())
 
   @@unique([userId, date])
+}
+
+/// A session the user plans for a day. Moving it keeps the original day in
+/// `movedFrom` so the move can be undone.
+model PlannedSession {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id])
+  date      DateTime  @db.Date
+  title     String
+  minutes   Int
+  effort    String
+  movedFrom DateTime? @db.Date
+  kept      Boolean   @default(false)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([userId, date])
 }

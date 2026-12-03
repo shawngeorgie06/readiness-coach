@@ -217,4 +217,27 @@ final class APIClientTests: XCTestCase {
         XCTAssertEqual(APIClient.deviceLocalDate(now: date), "2026-10-23")
         XCTAssertEqual(APIClient.deviceLocalDate(now: date), "2026-10-23")
     }
+
+    func testPlanPathsKeepIdsUnescaped() async throws {
+        let planJSON = #"{"id":"plan-1","date":"2026-12-04","title":"Intervals","minutes":50,"effort":"hard","movedFrom":"2026-12-03","kept":false}"#
+        StubURLProtocol.reset { [self] req in
+            req.httpMethod == "DELETE" ? (response(req, 204), Data()) : (response(req, 200), Data(planJSON.utf8))
+        }
+        let api = client()
+        _ = try await api.updatePlan(id: "plan-1", PlanPatch(kept: true))
+        try await api.deletePlan(id: "c_k9.x~1")
+        XCTAssertEqual(StubURLProtocol.requests.map { $0.url?.path }, ["/v1/plans/plan-1", "/v1/plans/c_k9.x~1"])
+        XCTAssertEqual(StubURLProtocol.requests.map { $0.httpMethod }, ["PATCH", "DELETE"])
+    }
+
+    func testPlanIdsThatCouldChangeThePathAreRefused() async throws {
+        StubURLProtocol.reset { [self] req in (response(req, 204), Data()) }
+        for id in ["", ".", "..", "../user", "a/b", "a%2Fb", "a?b", "a b"] {
+            do {
+                try await client().deletePlan(id: id)
+                XCTFail("expected \(id) to be refused")
+            } catch APIError.invalidURL {}
+        }
+        XCTAssertTrue(StubURLProtocol.requests.isEmpty)
+    }
 }

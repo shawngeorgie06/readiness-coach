@@ -10,6 +10,7 @@ import { createAuthRouter } from "./routes/auth.js";
 import { bodyRouter } from "./routes/body.js";
 import { coachRouter } from "./routes/coach.js";
 import { historyRouter } from "./routes/history.js";
+import { plansRouter } from "./routes/plans.js";
 import { sleepRouter } from "./routes/sleep.js";
 import { syncRouter } from "./routes/sync.js";
 import { todayRouter } from "./routes/today.js";
@@ -108,6 +109,7 @@ export function createApp({
   app.use("/v1/history", historyRouter);
   app.use("/v1/sleep", sleepRouter);
   app.use("/v1/train", trainRouter);
+  app.use("/v1/plans", plansRouter);
   app.use("/v1/body", bodyRouter);
   app.use("/v1/coach", coachRouter);
   app.use("/v1/user", userRouter);
