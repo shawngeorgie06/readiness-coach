@@ -9,6 +9,8 @@ struct SleepPosterHead: View {
     let score: Double?
     let openCoach: (() -> Void)?
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// Kept here: the sticker becomes a button when the score arrives.
+    @State private var stickerEntrance: Double = 0
 
     var body: some View {
         let words = poster.headline
@@ -31,12 +33,14 @@ struct SleepPosterHead: View {
         }
     }
 
-    @ViewBuilder private var sticker: some View {
-        if poster.stickerShowsHours || score == nil {
-            PosterSticker(top: "Asleep", value: SleepPosterModel.stickerDuration(poster.asleepMinutes), bottom: "hours")
-        } else if let score {
-            PosterSticker(top: "Sleep", value: "\(Int(score.rounded()))", bottom: "of 100")
-        }
+    private var sticker: some View {
+        let hours = poster.stickerShowsHours || score == nil
+        return PosterSticker(
+            top: hours ? "Asleep" : "Sleep",
+            value: hours ? SleepPosterModel.stickerDuration(poster.asleepMinutes) : "\(Int((score ?? 0).rounded()))",
+            bottom: hours ? "hours" : "of 100",
+            entrance: $stickerEntrance
+        )
     }
 
     private var stickerLabel: String {

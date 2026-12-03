@@ -176,9 +176,12 @@ private struct PosterHeadlineLines: View, Animatable {
                         .minimumScaleFactor(0.5)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 1)
-                        .background(Poster.tomato)
-                        .overlay(Rectangle().strokeBorder(Poster.ink, lineWidth: Poster.border))
-                        .mask { Rectangle().scaleEffect(x: sweep, y: 1, anchor: .leading) }
+                        // Only the box sweeps; the word rises with the other lines.
+                        .background {
+                            Rectangle().fill(Poster.tomato)
+                                .overlay(Rectangle().strokeBorder(Poster.ink, lineWidth: Poster.border))
+                                .scaleEffect(x: sweep, y: 1, anchor: .leading)
+                        }
                         .rotationEffect(.degrees(-3))
                         .padding(.vertical, 4)
                 } else {
@@ -208,13 +211,25 @@ struct PosterSticker: View {
     @ScaledMetric(relativeTo: .title) private var diameter: CGFloat = 86
     /// `diameter` reads the size outside the cap below, so it stops growing there too.
     private var size: CGFloat { min(diameter, 120) }
+    /// Where the slap is kept: pass one when the sticker can move between
+    /// views (a button and a plain sticker) so it doesn't slap again.
+    private let entrance: Binding<Double>?
+    @State private var ownEntrance: Double = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(top: String, value: String, bottom: String, entrance: Binding<Double>? = nil) {
+        self.top = top
+        self.value = value
+        self.bottom = bottom
+        self.entrance = entrance
+    }
 
     var body: some View {
         // Slaps on a little too big and too tilted, then settles at 4°.
-        PosterEntrance(duration: PosterMotion.slapDuration, delay: PosterMotion.slapDelay) { progress in
-            disc.modifier(PosterSlapEffect(progress: progress))
-        }
+        let progress = entrance ?? $ownEntrance
+        disc.modifier(PosterSlapEffect(progress: reduceMotion ? 1 : progress.wrappedValue))
+            .opacity(reduceMotion ? progress.wrappedValue : 1)
+            .posterEntrance(progress, duration: PosterMotion.slapDuration, delay: PosterMotion.slapDelay)
         // Past this the labels reach the disc's narrow top and bottom; callers
         // give the sticker an accessibility label with the full value.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)

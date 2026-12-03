@@ -25,7 +25,11 @@ enum PosterMotion {
     static let sweepDuration = 0.26
     static let sweepDelay = 0.2
     /// Charts play one clock: bars stagger up, then the line draws on.
-    static let chartDuration = 0.6
+    static let chartDuration = 0.72
+    /// When the last bar is up, and the line can start.
+    static let barsDone = 0.38
+    /// A line with no bars under it starts almost at once.
+    static let lineOnlyStart = 0.14
 
     /// Fast-out ease, close to `snap` and cheap to evaluate per mark.
     static func easeOut(_ x: Double) -> Double {
@@ -49,21 +53,22 @@ enum PosterMotion {
         return min(max((progress * duration - start) / length, 0), 1)
     }
 
-    /// Bar `index` of `count`: rises over 0.24 s, left to right, all up by about 0.55 s.
+    /// Bar `index` of `count`: rises over 0.2 s, left to right, all up at `barsDone`.
     static func barRise(_ progress: Double, index: Int, count: Int) -> Double {
-        let spread = 0.22
-        let start = 0.06 + (count > 1 ? spread * Double(index) / Double(count - 1) : 0)
-        return easeOut(window(progress, start: start, length: 0.24))
+        let length = 0.2
+        let spread = barsDone - length
+        let start = count > 1 ? spread * Double(index) / Double(count - 1) : 0
+        return easeOut(window(progress, start: start, length: length))
     }
 
-    /// The line draws on from 0.26 s to 0.59 s.
-    static func lineDraw(_ progress: Double) -> Double {
-        easeOut(window(progress, start: 0.26, length: 0.33))
+    /// The line draws on over 0.3 s from `start`: after the bars by default.
+    static func lineDraw(_ progress: Double, start: Double = barsDone) -> Double {
+        easeOut(window(progress, start: start, length: 0.3))
     }
 
-    /// The end dot pops once the line reaches it.
-    static func endPop(_ progress: Double) -> Double {
-        backOut(window(progress, start: 0.5, length: 0.1))
+    /// The end dot pops as the line reaches it.
+    static func endPop(_ progress: Double, lineStart: Double = barsDone) -> Double {
+        backOut(window(progress, start: lineStart + 0.24, length: 0.1))
     }
 
     /// A sticker mid-slap: too big and too tilted, then settling at 4°.
@@ -109,12 +114,41 @@ struct PosterEntrance<Content: View>: View {
     var body: some View {
         content(reduceMotion ? 1 : progress)
             .opacity(reduceMotion ? progress : 1)
-            .onAppear {
-                guard progress < 1 else { return }
-                withAnimation(reduceMotion ? PosterMotion.fade.delay(delay) : .linear(duration: duration).delay(delay)) {
-                    progress = 1
-                }
-            }
+            .posterEntrance($progress, duration: duration, delay: delay)
+    }
+}
+
+extension View {
+    /// Runs `progress` from 0 to 1 once, the first time this view is on
+    /// screen with `active` true. Keep `progress` in a view that outlives the
+    /// branches the animated content moves between, so it doesn't replay.
+    /// Under Reduced Motion it runs as a short fade.
+    func posterEntrance(
+        _ progress: Binding<Double>, when active: Bool = true,
+        duration: Double = PosterMotion.chartDuration, delay: Double = 0
+    ) -> some View {
+        modifier(PosterEntranceTrigger(progress: progress, active: active, duration: duration, delay: delay))
+    }
+}
+
+private struct PosterEntranceTrigger: ViewModifier {
+    @Binding var progress: Double
+    let active: Bool
+    let duration: Double
+    let delay: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear(perform: start)
+            .onChange(of: active) { start() }
+    }
+
+    private func start() {
+        guard active, progress < 1 else { return }
+        withAnimation(reduceMotion ? PosterMotion.fade.delay(delay) : .linear(duration: duration).delay(delay)) {
+            progress = 1
+        }
     }
 }
 

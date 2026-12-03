@@ -98,6 +98,9 @@ struct RecoveryTrendBlock: View {
     let isLoading: Bool
     let failed: Bool
     let retry: () -> Void
+    /// Kept above the data branch so a metric with no readings doesn't reset it.
+    @State private var entrance: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -110,7 +113,9 @@ struct RecoveryTrendBlock: View {
             if trend.hasData {
                 legend.padding(.top, 2)
                 VStack(alignment: .leading, spacing: 6) {
-                    PosterEntrance { RecoveryTrendChart(trend: trend, reveal: $0) }.frame(height: 132)
+                    RecoveryTrendChart(trend: trend, reveal: reduceMotion ? 1 : entrance)
+                        .opacity(reduceMotion ? entrance : 1)
+                        .frame(height: 132)
                     RecoveryTrendAxis(trend: trend)
                 }
                 .padding(.top, 10)
@@ -126,6 +131,7 @@ struct RecoveryTrendBlock: View {
                     : "No \(trend.metric.title) readings in the last 30 days. They appear after your Watch records them and Today syncs Health.")
             }
         }
+        .posterEntrance($entrance, when: trend.hasData)
         .posterBlock()
     }
 
@@ -235,7 +241,7 @@ struct RecoveryTrendChart: View, Animatable {
         Canvas { context, size in
             let geometry = RecoveryTrendGeometry(trend: trend, size: size)
             let dash = StrokeStyle(lineWidth: 1.25, dash: [4, 3])
-            let draw = PosterMotion.lineDraw(reveal)
+            let draw = PosterMotion.lineDraw(reveal, start: PosterMotion.lineOnlyStart)
             let drawnX = size.width * draw
 
             // The band fades in, the line draws on, and each dot pops as the line reaches it.
@@ -284,7 +290,7 @@ struct RecoveryTrendChart: View, Animatable {
                 context.stroke(dot, with: .color(Poster.onTomato), lineWidth: 1.25)
             }
 
-            let pop = PosterMotion.endPop(reveal)
+            let pop = PosterMotion.endPop(reveal, lineStart: PosterMotion.lineOnlyStart)
             if pop > 0, let end = geometry.end, let last = trend.days.last, let value = last.value {
                 let radius = 5 * pop
                 let dot = Path(ellipseIn: CGRect(x: end.x - radius, y: end.y - radius, width: radius * 2, height: radius * 2))

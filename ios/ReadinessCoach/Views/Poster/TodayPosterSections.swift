@@ -67,6 +67,11 @@ struct TodayTrendBlock: View {
     let state: State
     let retry: () -> Void
     let showHistory: () -> Void
+    /// Sleep and readiness history load separately, so each series keeps its
+    /// own entrance and plays it when its data first arrives.
+    @State private var barsEntrance: Double = 0
+    @State private var lineEntrance: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -74,7 +79,8 @@ struct TodayTrendBlock: View {
             if trend.hasData {
                 legend.padding(.top, 6)
                 VStack(alignment: .leading, spacing: 6) {
-                    PosterEntrance { TodayTrendChart(trend: trend, reveal: $0) }.frame(height: 126)
+                    TodayTrendChart(trend: trend, bars: barsEntrance, line: lineEntrance, fades: reduceMotion)
+                        .frame(height: 126)
                     TodayTrendAxis(trend: trend)
                 }
                 .padding(.top, 10)
@@ -97,6 +103,8 @@ struct TodayTrendBlock: View {
             // The link keeps its 44pt target; the block's padding absorbs the slack.
             .padding(.bottom, -10)
         }
+        .posterEntrance($barsEntrance, when: trend.hasSleep)
+        .posterEntrance($lineEntrance, when: trend.hasReadiness)
         .posterBlock()
     }
 
@@ -178,29 +186,35 @@ private struct DashedLine: Shape {
 /// Missing days stay empty; today's bar and dot are tomato.
 struct TodayTrendChart: View, Animatable {
     let trend: TodayTrend
-    /// The entrance, 0…1; drawn finished at 1.
-    var reveal: Double = 1
+    /// The sleep bars' and readiness line's entrances, 0…1; drawn finished at 1.
+    var bars: Double = 1
+    var line: Double = 1
+    /// Reduced Motion: each series is drawn finished and fades in instead.
+    var fades = false
 
-    var animatableData: Double {
-        get { reveal }
-        set { reveal = newValue }
+    var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(bars, line) }
+        set { (bars, line) = (newValue.first, newValue.second) }
     }
 
     var body: some View {
         Canvas { context, size in
             let geometry = TodayTrendGeometry(trend: trend, size: size)
+            let bars = fades ? 1 : self.bars
+            let line = fades ? 1 : self.line
 
+            context.opacity = fades ? self.bars : 1
             if let average = geometry.sleepAverageY {
-                var line = Path()
-                line.move(to: CGPoint(x: 0, y: average))
-                line.addLine(to: CGPoint(x: size.width, y: average))
-                let shown = PosterMotion.window(reveal, start: 0, length: 0.2)
-                context.stroke(line, with: .color(Poster.onCobalt.opacity(0.55 * shown)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+                var path = Path()
+                path.move(to: CGPoint(x: 0, y: average))
+                path.addLine(to: CGPoint(x: size.width, y: average))
+                let shown = PosterMotion.window(bars, start: 0, length: 0.2)
+                context.stroke(path, with: .color(Poster.onCobalt.opacity(0.55 * shown)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
             }
 
             // Bars rise left to right, then the line draws on over them.
             for (index, bar) in geometry.bars.enumerated() {
-                let rise = PosterMotion.barRise(reveal, index: index, count: geometry.bars.count)
+                let rise = PosterMotion.barRise(bars, index: index, count: geometry.bars.count)
                 guard rise > 0 else { continue }
                 let height = bar.rect.height * rise
                 let rect = CGRect(x: bar.rect.minX, y: bar.rect.maxY - height, width: bar.rect.width, height: height)
@@ -209,7 +223,8 @@ struct TodayTrendChart: View, Animatable {
                 context.stroke(shape, with: .color(Poster.onTomato), lineWidth: 1.5)
             }
 
-            let draw = PosterMotion.lineDraw(reveal)
+            context.opacity = fades ? self.line : 1
+            let draw = PosterMotion.lineDraw(line)
             if draw > 0 {
                 context.drawLayer { layer in
                     if draw < 1 {
@@ -220,15 +235,15 @@ struct TodayTrendChart: View, Animatable {
                             let dot = Path(ellipseIn: CGRect(x: point.x - 2, y: point.y - 2, width: 4, height: 4))
                             layer.fill(dot, with: .color(Poster.onCobalt))
                         } else {
-                            var line = Path()
-                            line.addLines(run)
-                            layer.stroke(line, with: .color(Poster.onCobalt), style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
+                            var path = Path()
+                            path.addLines(run)
+                            layer.stroke(path, with: .color(Poster.onCobalt), style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
                         }
                     }
                 }
             }
 
-            let pop = PosterMotion.endPop(reveal)
+            let pop = PosterMotion.endPop(line)
             if pop > 0, let end = geometry.readinessEnd, let value = trend.days.last?.readiness {
                 let radius = 5 * pop
                 let dot = Path(ellipseIn: CGRect(x: end.x - radius, y: end.y - radius, width: radius * 2, height: radius * 2))
@@ -237,7 +252,7 @@ struct TodayTrendChart: View, Animatable {
                 let label = Text("\(Int(value.rounded()))")
                     .font(PosterFont.display(13, relativeTo: .caption))
                     .foregroundColor(Poster.onCobalt)
-                context.opacity = min(pop, 1)
+                context.opacity = min(pop, 1) * (fades ? self.line : 1)
                 context.draw(label, at: CGPoint(x: end.x - 9, y: end.y), anchor: .trailing)
             }
         }

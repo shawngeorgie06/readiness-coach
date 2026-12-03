@@ -47,6 +47,22 @@ final class PosterMotionTests: XCTestCase {
         XCTAssertEqual(PosterMotion.endPop(0.5), 0, "the end dot waits for the line")
     }
 
+    func testLineStaysHiddenUntilTheLastBarIsUp() {
+        let count = 28
+        for step in 0...1000 {
+            let progress = Double(step) / 1000
+            if PosterMotion.barRise(progress, index: count - 1, count: count) < 1 {
+                XCTAssertEqual(PosterMotion.lineDraw(progress), 0, "line drawing at \(progress) before the last bar is up")
+            }
+        }
+    }
+
+    func testALineWithoutBarsStartsSoonAndFinishesInsideTheChart() {
+        XCTAssertGreaterThan(PosterMotion.lineDraw(0.3, start: PosterMotion.lineOnlyStart), 0)
+        XCTAssertEqual(PosterMotion.lineDraw(1, start: PosterMotion.lineOnlyStart), 1, accuracy: 0.0001)
+        XCTAssertEqual(PosterMotion.endPop(1, lineStart: PosterMotion.lineOnlyStart), 1, accuracy: 0.0001)
+    }
+
     func testEndDotOvershootsAsItLands() {
         let peak = stride(from: 0.0, through: 1.0, by: 0.01).map(PosterMotion.backOut).max() ?? 0
         XCTAssertGreaterThan(peak, 1)
