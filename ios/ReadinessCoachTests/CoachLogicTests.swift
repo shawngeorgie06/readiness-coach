@@ -54,28 +54,6 @@ final class CoachLogicTests: XCTestCase {
 
     // MARK: Prompts
 
-    func testOpeningLineNamesNotablyLowPillar() {
-        let line = CoachPrompts.openingLine(today(recovery: 9, sleep: 81, load: 91))
-        XCTAssertTrue(line.lowercased().contains("recovery"))
-        XCTAssertTrue(line.contains("9"))
-    }
-
-    func testOpeningLineSpeaksToDecisionWhenNoPillarIsNotablyLow() {
-        let lines = Decision.allCases.map { CoachPrompts.openingLine(today(recovery: 70, sleep: 72, load: 75, decision: $0)) }
-        XCTAssertEqual(Set(lines).count, 3)
-    }
-
-    func testOpeningLineWithoutLowPillarStillHasRealNumbers() {
-        let t = today(recovery: 70, sleep: 58, load: 75, decision: .maintain)
-        let line = CoachPrompts.openingLine(t)
-        XCTAssertTrue(line.contains("70"), line)  // readiness
-        XCTAssertTrue(line.contains("Sleep"), line)
-        XCTAssertTrue(line.contains("58"), line)
-        for decision in Decision.allCases {
-            XCTAssertTrue(CoachPrompts.openingLine(today(decision: decision)).contains("Readiness 70"))
-        }
-    }
-
     func testLowPillarCloseToNextLowestIsNotNotable() {
         XCTAssertNil(CoachPrompts.notablyLowPillar(today(recovery: 40, sleep: 50, load: 80)))
     }

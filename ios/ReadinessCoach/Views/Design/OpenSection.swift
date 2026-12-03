@@ -3,10 +3,11 @@ import SwiftUI
 /// A 1px rule in the hairline colour, at the screen's real pixel size.
 struct Hairline: View {
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.inkTones) private var tones
 
     var body: some View {
         Rectangle()
-            .fill(Palette.hairline)
+            .fill(tones.rule)
             .frame(height: 1 / max(displayScale, 1))
             .accessibilityHidden(true)
     }
@@ -52,9 +53,11 @@ struct InlineNotice: View {
     let title: String
     let message: String
     var systemImage = "exclamationmark.triangle"
-    var color: Color = Palette.warn
+    /// Defaults to the screen's warning tone.
+    var color: Color?
     var actionTitle: String?
     var action: (() -> Void)?
+    @Environment(\.inkTones) private var tones
     @State private var showsDetail = false
 
     var body: some View {
@@ -64,20 +67,20 @@ struct InlineNotice: View {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Image(systemName: systemImage)
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(color)
+                    .foregroundStyle(color ?? tones.warn)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Palette.textPrimary)
+                        .foregroundStyle(tones.primary)
                     Text(copy.text)
                         .font(.footnote)
-                        .foregroundStyle(Palette.textSecondary)
+                        .foregroundStyle(tones.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if let actionTitle, let action {
                         Button(actionTitle, action: action)
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Palette.accent)
+                            .foregroundStyle(tones.accent)
                             .frame(minHeight: Space.target)
                     }
                     if let detail = copy.detail {
@@ -90,7 +93,7 @@ struct InlineNotice: View {
                                     .accessibilityHidden(true)
                             }
                             .font(.footnote)
-                            .foregroundStyle(Palette.textTertiary)
+                            .foregroundStyle(tones.tertiary)
                             .frame(minHeight: Space.target)
                             .contentShape(Rectangle())
                         }
@@ -99,7 +102,7 @@ struct InlineNotice: View {
                         if showsDetail {
                             Text(detail)
                                 .font(.footnote.monospaced())
-                                .foregroundStyle(Palette.textTertiary)
+                                .foregroundStyle(tones.tertiary)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .textSelection(.enabled)
                         }

@@ -6,10 +6,11 @@ struct SkeletonBlock: View {
     var width: CGFloat?
     var height: CGFloat
     var cornerRadius: CGFloat = 6
+    @Environment(\.inkTones) private var tones
 
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(Palette.track)
+            .fill(tones.track)
             .frame(width: width, height: height)
             .frame(maxWidth: width == nil ? .infinity : nil, alignment: .leading)
     }
@@ -46,25 +47,6 @@ struct SkeletonLines: View {
                     SkeletonBlock(height: lineHeight)
                 }
             }
-        }
-    }
-}
-
-/// An empty 270° track, the shape of `PillarGauge` before data arrives.
-struct SkeletonGauge: View {
-    var diameter: CGFloat = 96
-    var maxDiameter: CGFloat = 112
-    @ScaledMetric(relativeTo: .title) private var scale: CGFloat = 1
-
-    var body: some View {
-        let size = min(diameter * scale, maxDiameter)
-        VStack(spacing: 8) {
-            Circle()
-                .trim(from: 0, to: GaugeArc.sweep)
-                .rotation(.degrees(GaugeArc.startAngle))
-                .stroke(Palette.track, style: StrokeStyle(lineWidth: max(7, size * 0.085), lineCap: .round))
-                .frame(width: size, height: size)
-            SkeletonBlock(width: 56, height: 12)
         }
     }
 }

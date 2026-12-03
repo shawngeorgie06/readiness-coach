@@ -1,0 +1,449 @@
+import Accessibility
+import SwiftUI
+
+/// The decision headline with the readiness sticker beside it, or under it at
+/// accessibility sizes. The sticker opens the coach on readiness.
+struct TodayPosterHead: View {
+    let today: TodayDTO
+    let openCoach: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let words = TodayPosterModel.headline(today.decision)
+        let headline = PosterHeadline(lead: words.lead, highlight: words.highlight, tail: words.tail)
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16))
+            : AnyLayout(HStackLayout(alignment: .bottom, spacing: 8))
+        VStack(alignment: .leading, spacing: 12) {
+            layout {
+                headline.frame(maxWidth: .infinity, alignment: .leading)
+                Button(action: openCoach) {
+                    PosterSticker(top: "Ready", value: "\(Int(today.readiness.rounded()))", bottom: "of 100")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(stickerLabel)
+                .accessibilityHint("Asks the coach about today's score")
+            }
+            if today.isSleepPending {
+                Label(Self.sleepPendingNote, systemImage: "moon.zzz")
+                    .font(PosterFont.text(13, .medium, relativeTo: .footnote))
+                    .foregroundStyle(Poster.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    static let sleepPendingNote = "Showing last night — you haven't slept yet tonight"
+
+    private var stickerLabel: String {
+        var label = "Readiness \(Int(today.readiness.rounded())) of 100"
+        if today.isSleepPending { label += ". Showing last night; you haven't slept yet tonight." }
+        return label
+    }
+}
+
+/// "Last four weeks": readiness as a line over nightly sleep bars, on cobalt.
+struct TodayTrendBlock: View {
+    /// Whether the chart's two resources are still loading or failed with nothing to show.
+    struct State: Equatable {
+        let isLoading: Bool
+        let failed: Bool
+
+        /// Each series is nil before its first request.
+        init(history: (hasValue: Bool, hasError: Bool)?, sleep: (hasValue: Bool, hasError: Bool)?) {
+            let series = [history, sleep]
+            isLoading = series.contains { $0 == nil || (!$0!.hasValue && !$0!.hasError) }
+            failed = series.contains { $0.map { !$0.hasValue && $0.hasError } ?? false }
+        }
+    }
+
+    let trend: TodayTrend
+    let state: State
+    let retry: () -> Void
+    let showHistory: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            PosterLabel("Last four weeks", color: Poster.cream)
+            if trend.hasData {
+                legend.padding(.top, 6)
+                VStack(alignment: .leading, spacing: 6) {
+                    TodayTrendChart(trend: trend).frame(height: 126)
+                    TodayTrendAxis(trend: trend)
+                }
+                .padding(.top, 10)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(trend.accessibilitySummary)
+                .accessibilityChartDescriptor(TodayTrendChartDescriptor(trend: trend))
+                if state.failed { failure("Part of this chart didn't load.") }
+            } else if state.failed {
+                failure("Couldn't load your last four weeks.")
+            } else {
+                message(state.isLoading ? "Loading your last four weeks…" : "Not enough history yet. Your chart fills in as nights sync.")
+            }
+            dashedRule.padding(.top, 12)
+            HStack {
+                Spacer()
+                Button("History →", action: showHistory)
+                    .buttonStyle(PosterLinkStyle(color: Poster.cream))
+                    .accessibilityLabel("Readiness history")
+            }
+            // The link keeps its 44pt target; the block's padding absorbs the slack.
+            .padding(.bottom, -10)
+        }
+        .posterBlock()
+    }
+
+    private func message(_ text: String) -> some View {
+        Text(text)
+            .font(PosterFont.text(14, .medium))
+            .foregroundStyle(Poster.cream)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 10)
+    }
+
+    private func failure(_ text: String) -> some View {
+        PosterSplitRow {
+            message(text)
+        } trailing: {
+            Button("Retry", action: retry)
+                .buttonStyle(PosterLinkStyle(color: Poster.cream))
+                .accessibilityLabel("Retry loading the chart")
+        }
+    }
+
+    private var legend: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) { legendItems }
+            VStack(alignment: .leading, spacing: 4) { legendItems }
+        }
+        .font(PosterFont.text(11, .bold, relativeTo: .caption))
+        .foregroundStyle(Poster.cream)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var legendItems: some View {
+        if trend.hasReadiness {
+            legendItem("Readiness") {
+                Capsule().fill(Poster.cream).frame(width: 14, height: 2.5)
+            }
+        }
+        if trend.hasSleep {
+            legendItem("Sleep") {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(Poster.cream)
+                    .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Poster.ink, lineWidth: 1.5))
+                    .frame(width: 8, height: 10)
+            }
+        }
+        if let average = trend.sleepAverage {
+            legendItem("avg \(DurationFormat.short(average))") {
+                DashedLine().stroke(Poster.cream, style: StrokeStyle(lineWidth: 1.5, dash: [2, 3])).frame(width: 12, height: 1.5)
+            }
+        }
+    }
+
+    private func legendItem<Swatch: View>(_ text: String, @ViewBuilder swatch: () -> Swatch) -> some View {
+        HStack(spacing: 5) {
+            swatch()
+            Text(text).lineLimit(1)
+        }
+    }
+
+    private var dashedRule: some View {
+        DashedLine()
+            .stroke(Poster.cream, style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
+            .frame(height: 2)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A horizontal line through the middle of its frame, for dashed rules.
+private struct DashedLine: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        }
+    }
+}
+
+/// Readiness in the top lane, sleep bars in the bottom lane, one slot per day.
+/// Missing days stay empty; today's bar and dot are tomato.
+struct TodayTrendChart: View {
+    let trend: TodayTrend
+
+    var body: some View {
+        Canvas { context, size in
+            let geometry = TodayTrendGeometry(trend: trend, size: size)
+
+            if let average = geometry.sleepAverageY {
+                var line = Path()
+                line.move(to: CGPoint(x: 0, y: average))
+                line.addLine(to: CGPoint(x: size.width, y: average))
+                context.stroke(line, with: .color(Poster.cream.opacity(0.55)), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+            }
+
+            for bar in geometry.bars {
+                let shape = Path(roundedRect: bar.rect, cornerRadius: 2)
+                context.fill(shape, with: .color(bar.isLast ? Poster.tomato : Poster.cream))
+                context.stroke(shape, with: .color(Poster.ink), lineWidth: 1.5)
+            }
+
+            for run in geometry.readinessRuns {
+                if run.count == 1, let point = run.first {
+                    let dot = Path(ellipseIn: CGRect(x: point.x - 2, y: point.y - 2, width: 4, height: 4))
+                    context.fill(dot, with: .color(Poster.cream))
+                } else {
+                    var line = Path()
+                    line.addLines(run)
+                    context.stroke(line, with: .color(Poster.cream), style: StrokeStyle(lineWidth: 2.25, lineCap: .round, lineJoin: .round))
+                }
+            }
+
+            if let end = geometry.readinessEnd, let value = trend.days.last?.readiness {
+                let dot = Path(ellipseIn: CGRect(x: end.x - 5, y: end.y - 5, width: 10, height: 10))
+                context.fill(dot, with: .color(Poster.tomato))
+                context.stroke(dot, with: .color(Poster.ink), lineWidth: 1.5)
+                let label = Text("\(Int(value.rounded()))")
+                    .font(PosterFont.display(13, relativeTo: .caption))
+                    .foregroundColor(Poster.cream)
+                context.draw(label, at: CGPoint(x: end.x - 9, y: end.y), anchor: .trailing)
+            }
+        }
+        // The end label sits in a fixed-height lane; the summary reads the value.
+        .dynamicTypeSize(...DynamicTypeSize.large)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Where the chart's marks go for a given size. Separate from drawing so the
+/// lanes and gaps can be tested.
+struct TodayTrendGeometry {
+    struct Bar: Equatable {
+        let rect: CGRect
+        let isLast: Bool
+    }
+
+    let bars: [Bar]
+    let readinessRuns: [[CGPoint]]
+    let readinessEnd: CGPoint?
+    let sleepAverageY: CGFloat?
+
+    /// Room on each side so the end marker isn't clipped. The axis uses it too.
+    static let inset: CGFloat = 6
+
+    init(trend: TodayTrend, size: CGSize) {
+        let count = max(trend.days.count, 1)
+        let inset = Self.inset
+        let slot = max(size.width - inset * 2, 0) / CGFloat(count)
+        let base = size.height - 1
+        let barWidth = min(7, slot * 0.6)
+        // Sleep fills the bottom half, from 3 hours up to the longest night (9h at least).
+        let sleepFloor = 3.0
+        let sleepTop = max(9, trend.days.compactMap(\.sleepHours).max() ?? 9)
+        let sleepSpan = size.height * 0.5
+        func sleepY(_ hours: Double) -> CGFloat {
+            let fraction = min(max((hours - sleepFloor) / (sleepTop - sleepFloor), 0.04), 1)
+            return base - CGFloat(fraction) * sleepSpan
+        }
+        // Readiness fills the top third, or the whole chart when there are no
+        // sleep bars, scaled to its own range so a steady month still shows its
+        // small moves.
+        let readiness = trend.days.map(\.readiness)
+        let domain = SparklineGeometry.domain(readiness).map { range in
+            max(0, range.lowerBound - 4)...min(100, range.upperBound + 4)
+        }
+        let top: CGFloat = 8
+        let laneHeight = trend.hasSleep ? size.height * 0.34 : max(size.height - top - 16, 0)
+        func readinessY(_ value: Double) -> CGFloat {
+            guard let domain, domain.upperBound > domain.lowerBound else { return top + laneHeight / 2 }
+            let fraction = (value - domain.lowerBound) / (domain.upperBound - domain.lowerBound)
+            return top + CGFloat(1 - fraction) * laneHeight
+        }
+        func x(_ index: Int) -> CGFloat { inset + slot * (CGFloat(index) + 0.5) }
+
+        bars = trend.days.enumerated().compactMap { index, day in
+            guard let hours = day.sleepHours else { return nil }
+            let y = sleepY(hours)
+            return Bar(
+                rect: CGRect(x: x(index) - barWidth / 2, y: y, width: barWidth, height: base - y),
+                isLast: index == trend.days.count - 1
+            )
+        }
+        readinessRuns = SparklineGeometry.runs(readiness).map { run in
+            run.map { CGPoint(x: x($0.index), y: readinessY($0.value)) }
+        }
+        readinessEnd = trend.days.last?.readiness.map { CGPoint(x: x(trend.days.count - 1), y: readinessY($0)) }
+        sleepAverageY = trend.sleepAverage.map(sleepY)
+    }
+}
+
+/// The chart for VoiceOver's chart rotor and Audio Graphs: readiness and sleep
+/// per dated day, so the values aren't only in the averaged summary.
+struct TodayTrendChartDescriptor: AXChartDescriptorRepresentable {
+    let trend: TodayTrend
+
+    func makeChartDescriptor() -> AXChartDescriptor {
+        let names = trend.days.map { TodayTrend.shortDate($0.date) }
+        let readiness = trend.days.enumerated().compactMap { index, day in
+            day.readiness.map { AXDataPoint(x: names[index], y: $0, label: "Readiness \(Int($0.rounded()))") }
+        }
+        let sleep = trend.days.enumerated().compactMap { index, day in
+            day.sleepHours.map { AXDataPoint(x: names[index], y: $0, label: "Sleep \(DurationFormat.long($0))") }
+        }
+        var series = [AXDataSeriesDescriptor(name: "Readiness", isContinuous: true, dataPoints: readiness)]
+        if !sleep.isEmpty {
+            series.append(AXDataSeriesDescriptor(name: "Sleep hours", isContinuous: false, dataPoints: sleep))
+        }
+        return AXChartDescriptor(
+            title: "Last four weeks",
+            summary: trend.accessibilitySummary,
+            xAxis: AXCategoricalDataAxisDescriptor(title: "Day", categoryOrder: names),
+            yAxis: AXNumericDataAxisDescriptor(title: "Value", range: 0...100, gridlinePositions: []) { "\(Int($0.rounded()))" },
+            additionalAxes: [],
+            series: series
+        )
+    }
+}
+
+/// Week-start dates under the chart, then the last day ("Today" or its date).
+private struct TodayTrendAxis: View {
+    let trend: TodayTrend
+
+    var body: some View {
+        GeometryReader { proxy in
+            let slot = proxy.size.width / CGFloat(max(trend.days.count, 1))
+            ForEach(trend.axisLabels, id: \.index) { label in
+                let isLast = label.index == trend.days.count - 1
+                Text(label.text)
+                    .font(PosterFont.text(10, .extraBold, relativeTo: .caption2))
+                    .foregroundStyle(Poster.cream)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .frame(width: isLast ? proxy.size.width : nil, alignment: isLast ? .trailing : .leading)
+                    .offset(x: isLast ? 0 : slot * CGFloat(label.index))
+            }
+        }
+        .frame(height: 14)
+        .padding(.horizontal, TodayTrendGeometry.inset)
+        // Fixed slots: larger labels collide. The block's summary carries the dates.
+        .dynamicTypeSize(...DynamicTypeSize.large)
+        .accessibilityHidden(true)
+    }
+}
+
+/// One "What's driving it" row. Tapping opens the coach on its pillar.
+struct TodayDriverRow: View {
+    let name: String
+    let value: String
+    let tag: TodayDriver.Tag?
+    let alarm: Bool
+    let caption: String
+    let action: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 2) {
+                let layout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                    : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+                layout {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(name)
+                            .font(PosterFont.text(15, .extraBold, relativeTo: .headline))
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let tag { PosterTag(text: tag.rawValue, alarm: alarm) }
+                    }
+                    if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
+                    Text(value)
+                        .font(PosterFont.display(22, relativeTo: .title2))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                Text(caption)
+                    .font(PosterFont.text(13.5, .medium, relativeTo: .footnote))
+                    .foregroundStyle(Poster.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .multilineTextAlignment(.leading)
+            }
+            .foregroundStyle(Poster.ink)
+            .padding(.top, 11)
+            .padding(.bottom, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .top) { PosterRule() }
+        .accessibilityLabel([name, value, tag?.rawValue, caption].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityHint("Asks the coach about \(name.lowercased())")
+    }
+}
+
+/// "For today": the advisor's prescription, what happens if it's ignored, the
+/// one main button, and a way to Train.
+struct TodayPlanCard: View {
+    let note: AdvisorNote
+    let askCoach: () -> Void
+    let openTrain: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            PosterLabel("For today")
+            Text(note.prescription)
+                .font(PosterFont.display(20, relativeTo: .title3))
+                .foregroundStyle(Poster.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 6)
+                .accessibilityAddTraits(.isHeader)
+            if !note.ifIgnored.isEmpty {
+                Text(note.ifIgnored)
+                    .font(PosterFont.text(15, .medium))
+                    .foregroundStyle(Poster.ink)
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
+            }
+            Button("Ask the coach →", action: askCoach)
+                .buttonStyle(PosterButtonStyle())
+                .padding(.trailing, 5)
+                .padding(.top, 14)
+                .padding(.bottom, 5)
+            DashedLine()
+                .stroke(Poster.ink, style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
+                .frame(height: 2)
+                .padding(.top, 12)
+                .accessibilityHidden(true)
+            PosterSplitRow {
+                Text("Your workouts and load")
+                    .font(PosterFont.text(14, .bold, relativeTo: .subheadline))
+                    .foregroundStyle(Poster.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            } trailing: {
+                Button("Train →", action: openTrain)
+                    .buttonStyle(PosterLinkStyle())
+                    .accessibilityLabel("Open Train")
+            }
+        }
+        .posterCard()
+    }
+}
+
+/// Placeholder in the shape of the Poster Today screen while the first sync runs.
+struct TodayPosterSkeleton: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 10) {
+                SkeletonBlock(width: 210, height: 46, cornerRadius: 4)
+                SkeletonBlock(width: 240, height: 46, cornerRadius: 4)
+                SkeletonBlock(width: 170, height: 46, cornerRadius: 4)
+            }
+            SkeletonLines(count: 2, lineHeight: 14)
+            SkeletonBlock(height: 190, cornerRadius: Poster.radius)
+            SkeletonLines(count: 3, lineHeight: 18)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading today")
+    }
+}

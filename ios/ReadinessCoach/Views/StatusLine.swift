@@ -71,11 +71,21 @@ enum StatusItem: Equatable, Identifiable {
         }
     }
 
-    var color: Color {
+    /// The icon and title colour, in the screen's ink tones.
+    func color(_ tones: InkTones) -> Color {
         switch self {
-        case .healthAccess, .healthCheck: return Palette.accent
-        case .aging: return Palette.textSecondary
-        default: return Palette.warn
+        case .healthAccess, .healthCheck: return tones.accent
+        case .aging: return tones.secondary
+        default: return tones.warn
+        }
+    }
+
+    /// The title colour: the same, except warnings use `warnText`, since tomato
+    /// type on cream is too faint to read.
+    func textColor(_ tones: InkTones) -> Color {
+        switch self {
+        case .healthAccess, .healthCheck, .aging: return color(tones)
+        default: return tones.warnText
         }
     }
 
@@ -191,6 +201,7 @@ struct StatusLine: View {
     let onHealthAction: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.inkTones) private var tones
     @State private var expanded = false
 
     var body: some View {
@@ -206,7 +217,7 @@ struct StatusLine: View {
                         HStack {
                             Image(systemName: first.systemImage)
                                 .font(.footnote.weight(.semibold))
-                                .foregroundStyle(first.color)
+                                .foregroundStyle(first.color(tones))
                             if typeSize.isAccessibilitySize {
                                 Spacer()
                                 disclosureIcon
@@ -214,7 +225,7 @@ struct StatusLine: View {
                         }
                         Text(StatusLineModel.summary(items))
                             .font(.subheadline.weight(.medium))
-                            .foregroundStyle(Palette.textPrimary)
+                            .foregroundStyle(tones.primary)
                             .fixedSize(horizontal: false, vertical: true)
                         if !typeSize.isAccessibilitySize {
                             Spacer(minLength: 8)
@@ -247,7 +258,7 @@ struct StatusLine: View {
     private var disclosureIcon: some View {
         Image(systemName: "chevron.down")
             .font(.caption.weight(.semibold))
-            .foregroundStyle(Palette.textTertiary)
+            .foregroundStyle(tones.tertiary)
             .rotationEffect(.degrees(expanded ? 180 : 0))
     }
 
@@ -259,14 +270,15 @@ struct StatusLine: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(item.title)
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(item.color)
+                .foregroundStyle(item.textColor(tones))
             Text(item.message)
                 .font(.footnote)
-                .foregroundStyle(Palette.textSecondary)
+                .foregroundStyle(tones.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let action = item.actionTitle {
                 Button(action, action: onHealthAction)
                     .font(.footnote.weight(.semibold))
+                    .foregroundStyle(tones.accent)
                     .padding(.top, 2)
             }
         }

@@ -42,6 +42,10 @@ final class SyncService: ObservableObject {
     @Published var lastSyncSummary: String?
     @Published var lastUploadError: String?
     @Published var uploadingCount: Int?
+    /// True once a sync has ended this launch, however it ended. Readiness
+    /// history waits for it: the server stores any score it backfills, so a
+    /// history fetch before the first upload would keep pre-upload scores.
+    @Published private(set) var hasFinishedSync = false
 
     private let store: AppStore
     private let health: HealthSource
@@ -160,6 +164,7 @@ final class SyncService: ObservableObject {
     /// Returns how the run it started or joined ended.
     @discardableResult
     func syncNow(_ settings: AppSettings) async -> SyncOutcome {
+        defer { hasFinishedSync = true }
         guard let client = settings.makeClient() else {
             errorMessage = APIError.notConfigured.localizedDescription
             return .failed
