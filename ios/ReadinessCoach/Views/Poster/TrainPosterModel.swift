@@ -135,7 +135,12 @@ enum TrainPlanState: Equatable {
 
     /// Whether a session today still needs a move-or-keep call.
     static func needsCall(_ plan: PlannedSessionDTO, decision: Decision?) -> Bool {
-        plan.effort == .hard && !plan.kept && (decision.map { $0 != .push } ?? false)
+        !plan.kept && canReschedule(plan, decision: decision)
+    }
+
+    /// A hard session on a day that isn't Push can still move, kept or not.
+    static func canReschedule(_ plan: PlannedSessionDTO, decision: Decision?) -> Bool {
+        plan.effort == .hard && (decision.map { $0 != .push } ?? false)
     }
 
     /// The first of the next six days without a hard session of its own, so
@@ -195,10 +200,14 @@ struct TrainChart: Equatable {
     var hasReadiness: Bool { days.contains { $0.readiness != nil } }
 
     /// Minutes the tallest stack reaches, so bars fit under the readiness line.
+    /// A day stacks recorded and planned minutes, plus the focus session
+    /// where it starts or lands.
     var scaleMinutes: Double {
-        let focusMinutes = focus?.minutes ?? 0
-        let tallest = days.map { max($0.done, $0.planned) }.max() ?? 0
-        return max(100, tallest, focusMinutes)
+        let tallest = days.indices.map { index -> Double in
+            let onDay = focus.map { $0.from == index || $0.to == index } ?? false
+            return days[index].done + days[index].planned + (onDay ? focus?.minutes ?? 0 : 0)
+        }.max() ?? 0
+        return max(100, tallest)
     }
 
     init(today: String, workouts: [WorkoutDTO], history: [ReadinessPoint], todayReadiness: Double?,

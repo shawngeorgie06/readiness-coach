@@ -92,12 +92,15 @@ final class PlanBook {
     func create(_ plan: NewPlan) async -> Bool {
         guard let api, !isCreating else { return false }
         let token = generation
+        let startedAt = clock
         isCreating = true
         defer { if token == generation { isCreating = false } }
         do {
             let created = try await api.createPlan(plan)
             guard token == generation else { return false }
-            upsert(created)
+            // A refresh may have shown it already and the user changed or
+            // removed it since; their newer edit wins.
+            if (touched[created.id] ?? 0) <= startedAt { upsert(created) }
             error = nil
             return true
         } catch {

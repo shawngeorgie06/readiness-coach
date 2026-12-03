@@ -227,6 +227,40 @@ final class PosterTrainTests: XCTestCase {
     }
 
     @MainActor
+    func testALateCreateReplyDoesntUndoNewerEdits() async {
+        let api = FakePlanAPI([])
+        let book = PlanBook(api: api)
+        await book.load(from: day, to: "2026-11-20")
+        let saved = PlannedSessionDTO(id: "new", date: day, title: "Tempo", minutes: 40, effort: .hard, movedFrom: nil, kept: false)
+
+        // A refresh shows the saved plan and the user keeps it before the POST answers.
+        api.hold = true
+        let create = Task { await book.create(NewPlan(date: day, title: "Tempo", minutes: 40, effort: .hard)) }
+        await waitUntil { api.isWaiting }
+        api.hold = false
+        api.seed(saved)
+        await book.load(from: day, to: "2026-11-20")
+        await book.keep(book.plans[0])
+        api.release()
+        _ = await create.value
+        XCTAssertEqual(book.plans.map(\.id), ["new"])
+        XCTAssertTrue(book.plans[0].kept)
+
+        // Or removes it: the late reply mustn't bring it back.
+        await book.remove(book.plans[0])
+        api.hold = true
+        let again = Task { await book.create(NewPlan(date: day, title: "Tempo", minutes: 40, effort: .hard)) }
+        await waitUntil { api.isWaiting }
+        api.hold = false
+        api.seed(saved)
+        await book.load(from: day, to: "2026-11-20")
+        await book.remove(book.plans[0])
+        api.release()
+        _ = await again.value
+        XCTAssertTrue(book.plans.isEmpty)
+    }
+
+    @MainActor
     func testALoadThatStartedBeforeAChangeCantUndoIt() async {
         let api = FakePlanAPI([plan("p", day), plan("r", day, .easy)])
         let book = PlanBook(api: api)
@@ -349,6 +383,31 @@ final class PosterTrainTests: XCTestCase {
         let easy = plan("e", day, .easy, title: "Easy spin")
         XCTAssertEqual(TrainPlanState.of(plans: [easy], today: day, decision: .recover), .planned(easy))
         XCTAssertEqual(TrainPlanState.of(plans: [], today: day, decision: .recover), .none)
+    }
+
+    func testAKeptHardSessionCanStillMoveOnAnEasyDay() {
+        let kept = PlannedSessionDTO(id: "k", date: day, title: "Intervals", minutes: 50, effort: .hard, movedFrom: nil, kept: true)
+        XCTAssertFalse(TrainPlanState.needsCall(kept, decision: .maintain))
+        XCTAssertTrue(TrainPlanState.canReschedule(kept, decision: .maintain))
+        XCTAssertFalse(TrainPlanState.canReschedule(kept, decision: .push))
+        XCTAssertFalse(TrainPlanState.canReschedule(plan("e", day, .easy), decision: .recover))
+    }
+
+    func testTheChartScalesToTheTallestStack() {
+        let utc = TimeZone(identifier: "UTC")!
+        let first = plan("a", day, minutes: 120)
+        let second = plan("b", day, minutes: 120)
+        let chart = TrainChart(today: day, workouts: [], history: [], todayReadiness: 58,
+                               plans: [first, second], state: .kept(first, to: "2026-11-15"), timeZone: utc)
+        // Today stacks the other 120 planned minutes under the focused 120.
+        XCTAssertEqual(chart.scaleMinutes, 240)
+
+        let moved = plan("a", "2026-11-15", minutes: 120, movedFrom: day)
+        let later = plan("c", "2026-11-15", minutes: 90)
+        let movedChart = TrainChart(today: day, workouts: [], history: [], todayReadiness: 58,
+                                    plans: [moved, later], state: .moved(moved), timeZone: utc)
+        // The landing day holds the moved session on top of what was there.
+        XCTAssertEqual(movedChart.scaleMinutes, 210)
     }
 
     func testTwoHardSessionsKeepTheCardOnTheOneActedOn() {

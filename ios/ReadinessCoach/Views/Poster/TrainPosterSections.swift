@@ -583,6 +583,7 @@ struct TrainOtherToday: View {
 
     private func row(_ plan: PlannedSessionDTO) -> some View {
         let call = TrainPlanState.needsCall(plan, decision: decision)
+        let movable = TrainPlanState.canReschedule(plan, decision: decision)
         let target = moveTarget(plan)
         let waiting = busy.contains(plan.id)
         return VStack(alignment: .leading, spacing: 4) {
@@ -612,6 +613,11 @@ struct TrainOtherToday: View {
                         .accessibilityLabel("Keep \(plan.title) today")
                 }
                 .disabled(waiting)
+            } else if movable {
+                Button("Move to \(TrainDays.shortWeekday(target)) instead") { onMove(plan, target) }
+                    .buttonStyle(PosterLinkStyle(color: Poster.inkSoft))
+                    .accessibilityLabel("Move \(plan.title) to \(TrainDays.weekday(target)) instead")
+                    .disabled(waiting)
             }
         }
         .padding(.vertical, 10)
