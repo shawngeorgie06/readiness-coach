@@ -3,7 +3,7 @@ import UIKit
 import Charts
 
 /// History, pushed from the Today head: the selected day's readiness and pillar
-/// scores up top, readiness bars coloured by decision (drag to scrub, tap a day
+/// scores up top, readiness bars coloured by the saved call (drag to scrub, tap a day
 /// for its read-only summary), then what changed, pillar trends, the latest
 /// drivers and every day in the range. Reads the store only.
 struct TrendsView: View {
@@ -198,16 +198,37 @@ struct TrendsView: View {
 
     private func bars(_ series: TrendSeries, selected: ReadinessPoint) -> some View {
         let points = series.points
+        let selectedDate = points.firstIndex(where: { $0.id == selected.id }).map { series.dates[$0] }
         return VStack(alignment: .leading, spacing: 10) {
             Chart {
+                if let selectedDate {
+                    // The selected day's column, behind its bar.
+                    BarMark(x: .value("Day", selectedDate, unit: .day), yStart: .value("Floor", 0), yEnd: .value("Top", 100))
+                        .foregroundStyle(Poster.onCobalt.opacity(0.18))
+                }
                 ForEach(Array(zip(points, series.dates)), id: \.0.id) { point, date in
+                    // Each bar shows the day's saved call, which an override
+                    // can set apart from its score.
                     BarMark(x: .value("Day", date, unit: .day), y: .value("Readiness", point.readiness))
-                        .foregroundStyle(point.id == selected.id ? Poster.tomato : Poster.onCobalt.opacity(0.85))
+                        .foregroundStyle(HistoryModel.barFill(point.decision))
                         .cornerRadius(2)
                 }
+                // A dark underlay keeps the dashed average visible over cream bars.
+                RuleMark(y: .value("Average", series.average))
+                    .foregroundStyle(Poster.onTomato)
+                    .lineStyle(StrokeStyle(lineWidth: 4))
                 RuleMark(y: .value("Average", series.average))
                     .foregroundStyle(Poster.onCobalt)
                     .lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 4]))
+                if let selectedDate {
+                    // A cream-ringed tomato dot on the selected bar.
+                    PointMark(x: .value("Day", selectedDate, unit: .day), y: .value("Readiness", selected.readiness))
+                        .symbol {
+                            Circle().fill(Poster.tomato)
+                                .overlay(Circle().strokeBorder(Poster.onCobalt, lineWidth: 2.5))
+                                .frame(width: 14, height: 14)
+                        }
+                }
             }
             .chartYScale(domain: 0 ... 100)
             .chartYAxis {
@@ -263,7 +284,7 @@ struct TrendsView: View {
                     .foregroundStyle(Palette.textSecondary)
             }
             .monospacedDigit()
-            Text("Drag to compare days. Tap a day for its summary. Dashed line: average; solid lines: the 75 push and 50 recover cutoffs.")
+            Text("Bars show each day's call: solid Push, faded Maintain, tomato Recover. The ringed dot marks the selected day. Drag to compare days; tap one for its summary. Dashed line: average; solid lines: the 75 push and 50 recover cutoffs.")
                 .font(PosterFont.ui(.footnote))
                 .foregroundStyle(Palette.textSecondary)
         }
@@ -679,6 +700,15 @@ enum HistoryModel {
         let pillar: Pillar
         let delta: Double
         let score: Double
+    }
+
+    /// Bar fill for a day's saved call on the cobalt chart.
+    static func barFill(_ decision: Decision) -> Color {
+        switch decision {
+        case .push: return Poster.onCobalt
+        case .maintain: return Poster.onCobalt.opacity(0.5)
+        case .recover: return Poster.tomato
+        }
     }
 
     static let decisionGuide =

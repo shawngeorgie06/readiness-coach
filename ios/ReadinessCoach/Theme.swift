@@ -169,8 +169,6 @@ enum Palette {
     static let mint = recovery
     static let lavender = sleep
 
-    static func decisionColor(_ d: Decision) -> Color { d.band.color }
-    static func band(for score: Double) -> Color { ScoreBand(score: score).color }
 }
 
 /// Where a 0–100 score sits, at the backend's push/maintain cutoffs (75 / 50).
@@ -216,8 +214,6 @@ enum Typeface {
     }
     /// Row values and vitals (~20pt at default size).
     static let value = PosterFont.display(20, relativeTo: .title3).monospacedDigit()
-    /// Section titles in Archivo.
-    static let sectionTitle = PosterFont.text(15, .bold, relativeTo: .subheadline)
     /// The one uppercase, letter-spaced voice: the verdict beside a head numeral.
     static let verdict = PosterFont.display(20, relativeTo: .title3)
     static let verdictTracking: CGFloat = 1.6

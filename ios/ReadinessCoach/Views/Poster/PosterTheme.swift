@@ -181,6 +181,11 @@ private struct PosterHeadlineLines: View, Animatable {
     let highlight: Int
     let size: CGFloat
     var progress: Double
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// One line per word group, shrinking to fit; at accessibility sizes the
+    /// lines wrap instead so the type keeps growing.
+    private var lineLimit: Int? { typeSize.isAccessibilitySize ? nil : 1 }
 
     var animatableData: Double {
         get { progress }
@@ -227,16 +232,18 @@ private struct PosterHeadlineLines: View, Animatable {
         Text(text.uppercased())
             .font(PosterFont.display(size, relativeTo: .largeTitle))
             .foregroundStyle(color)
-            .lineLimit(1)
+            .lineLimit(lineLimit)
             .minimumScaleFactor(0.5)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func line(_ text: String) -> some View {
         Text(text.uppercased())
             .font(PosterFont.display(size, relativeTo: .largeTitle))
             .foregroundStyle(Poster.ink)
-            .lineLimit(1)
+            .lineLimit(lineLimit)
             .minimumScaleFactor(0.5)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, -size * 0.04)
     }
 }

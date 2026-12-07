@@ -156,16 +156,6 @@ enum ChartDate {
 // MARK: - Shared UI
 
 extension Decision {
-    var tint: Color { Palette.decisionColor(self) }
-
-    var systemImage: String {
-        switch self {
-        case .push: return "bolt.fill"
-        case .maintain: return "equal.circle.fill"
-        case .recover: return "moon.zzz.fill"
-        }
-    }
-
     var meaning: String {
         switch self {
         case .push: return "You're recovered — a hard session is on the table."

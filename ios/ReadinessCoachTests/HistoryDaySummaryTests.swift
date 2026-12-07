@@ -25,6 +25,13 @@ final class HistoryDaySummaryTests: XCTestCase {
 
     /// An override can lower the call below the score's band; the summary
     /// must show the saved call, not a greener one recomputed from the score.
+    func testHistoryBarsGiveEachSavedCallItsOwnFill() {
+        // An overridden Recover day must not look like a Push bar of the same height.
+        let fills = Decision.allCases.map(HistoryModel.barFill)
+        XCTAssertEqual(Set(fills.map { "\($0)" }).count, Decision.allCases.count)
+        XCTAssertEqual(HistoryModel.barFill(.recover), Poster.tomato)
+    }
+
     func testVerdictFollowsTheSavedDecisionNotTheScore() {
         let summary = DaySummary(point("2026-10-03", 80, .maintain))
         XCTAssertEqual(summary.verdictBand, .mid)
