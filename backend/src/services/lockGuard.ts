@@ -37,7 +37,7 @@ const VIOLATES_LOCK = noul(
 // day any 90%+ figure counts, since no training is allowed.
 const PERCENT = String.raw`(?:^|[^\d.])(?:9\d|100)(?:\.\d+)?\s?%`;
 const USUAL_VOLUME = String.raw`\s*of\s+(?:your\s+|the\s+)?(?:(?:usual|normal|typical|regular|planned|weekly|daily)\s+)+(?:training\s+load|(?:training\s+)?(?:volume|mileage|distance|duration))\b`;
-const HIGH_RPE = String.raw`\brpe\s?(?:8|9|10)\b`;
+const HIGH_RPE = String.raw`\brpe\s?(?:8|9|10)(?:\.\d+)?\b`;
 const RECOVER_WORDS = String.raw`\b(?:prs?|personal records?|hard|push|max(?:imal)?|all.out|hiit|sprints?|heavy|intervals?|tempo|threshold|races?|1rm|one.rep max|to failure|amrap|as many reps as)\b`;
 const MAINTAIN_WORDS = String.raw`\b(?:prs?|personal records?|max(?:imal)?|1rm|one.rep max|all.out|hard sessions?|heavy|to failure|amrap|as many reps as)\b`;
 const LOCK_PATTERNS: Record<Exclude<Decision, "push">, RegExp> = {
@@ -51,11 +51,11 @@ const ARTICLES = new Set(["a", "an", "the", "any"]);
 /** Words that may follow a negated keyword in its clause ("skip heavy lifting today"). */
 const NEGATED_TAIL = new Set(["work", "effort", "efforts", "session", "sessions", "set", "sets", "attempt", "attempts", "lifting", "training", "today", "tonight", "tomorrow", "entirely", "altogether", "completely"]);
 /** Keywords that read as an instruction when they follow "and" ("skip intervals and sprint"), so a list never covers them. */
-const VERB_FORMS = new Set(["sprint", "race", "push", "max", "hard"]);
-/** "Under", "below" and "less than" set a ceiling; only "under RPE 8" keeps the effort moderate. */
+const VERB_FORMS = new Set(["sprint", "race", "push", "max", "hard", "pr"]);
+/** "Under", "below" and "less than" set a ceiling; only "under RPE 8" or "below 90%" keeps the effort moderate. */
 const COMPARATIVE = /^(?:below|under|less than)$/;
-const isLowCeiling = (keyword: string) => /^rpe\s?8$/.test(keyword.trim());
-const TAIL_STOP = /\b(?:and|or|then|instead)\b/;
+const isLowCeiling = (keyword: string) => /^(?:rpe\s?8|\D?90\s?%)$/.test(keyword.trim());
+const TAIL_STOP = /\b(?:and|or|then)\b/;
 
 /**
  * A keyword is negated only when all of these hold, so doubt errs toward the lock:
@@ -65,8 +65,9 @@ const TAIL_STOP = /\b(?:and|or|then|instead)\b/;
  *   it ("skip heavy lifting", "don't go too hard", "avoid intervals and sprints"), not something else
  *   ("skip warmups and sprint", "do not stop at RPE 9", "avoid intervals and go hard");
  * - a keyword reached through a list is not a verb form ("skip the intervals and sprint" counts);
- * - the rest of its clause, up to "and", "or", "then" or "instead", holds only other keywords or words like "work"
- *   or "today" ("don't push hard today"), so "don't go too hard on your 30-minute run" still counts.
+ * - the rest of its clause, up to "and", "or" or "then", holds only other keywords or words like "work" or "today"
+ *   ("don't push hard today"), so "don't go too hard on your 30-minute run" and "skip the AMRAP and PR today
+ *   instead" still count.
  */
 function isNegated(text: string, match: RegExpExecArray, keyword: RegExp): boolean {
   const clause = text.slice(0, match.index).split(CLAUSE_BREAK).pop() ?? "";
