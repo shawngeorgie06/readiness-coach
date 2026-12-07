@@ -50,19 +50,14 @@ const NEGATED_VERBS = new Set(["do", "doing", "go", "going", "push", "pushing", 
 const ARTICLES = new Set(["a", "an", "the", "any"]);
 /** Words that may follow a negated keyword in its clause ("skip heavy lifting today"). */
 const NEGATED_TAIL = new Set(["work", "effort", "efforts", "session", "sessions", "set", "sets", "attempt", "attempts", "lifting", "training", "today", "tonight", "tomorrow", "entirely", "altogether", "completely", "instead"]);
-/** Nouns that make a verb form a modifier instead ("skip the AMRAP and PR attempts"). */
-const MODIFIED_NOUNS = /^(?:work|efforts?|sessions?|sets?|attempts?)$/;
-/**
- * Keywords that read as an instruction when they follow "and" ("skip intervals and sprint"), so a list never covers
- * them unless a noun follows ("PR attempts").
- */
+/** Keywords that read as an instruction when they follow "and" ("skip intervals and sprint"), so a list never covers them. */
 const VERB_FORMS = new Set(["sprint", "race", "push", "max", "hard", "pr"]);
 /**
  * "Under", "below" and "less than" set a ceiling. On maintain days only "under RPE 8" or "below 90%" keeps the effort
  * moderate; on recover days any ceiling still describes training, so it never clears a keyword.
  */
 const COMPARATIVE = /^(?:below|under|less than)$/;
-const isLowCeiling = (keyword: string) => /^(?:rpe\s?8|\D?90)(?:\.0+)?\s?%?$/.test(keyword.trim()) && /rpe|%/.test(keyword);
+const isLowCeiling = (keyword: string) => /^(?:rpe\s?8|\D?90\s?%)$/.test(keyword.trim());
 const TAIL_STOP = /\b(?:and|or|then)\b/;
 
 /**
@@ -73,8 +68,7 @@ const TAIL_STOP = /\b(?:and|or|then)\b/;
  * - the words between them fit "negator [verb] [verb] [article] [keyword and|or]* keyword", so the negator governs
  *   it ("skip heavy lifting", "don't go too hard", "avoid intervals and sprints"), not something else
  *   ("skip warmups and sprint", "do not stop at RPE 9", "avoid intervals and go hard");
- * - a keyword reached through a list is not a verb form ("skip the intervals and sprint" counts) unless a noun like
- *   "attempts" follows it;
+ * - a keyword reached through a list is not a verb form ("skip the intervals and sprint" counts);
  * - the rest of its clause, up to "and", "or" or "then", holds only other keywords or words like "work" or "today"
  *   ("don't push hard today"), so "don't go too hard on your 30-minute run" and "skip the AMRAP and PR today
  *   instead" still count.
@@ -94,8 +88,7 @@ function isNegated(locked: "recover" | "maintain", text: string, match: RegExpEx
     list.length % 2 === 0 && list.every((word, n) => (n % 2 === 0 ? keyword.test(word) : word === "and" || word === "or"));
   const tail = text.slice(match.index + match[0].length).split(CLAUSE_BREAK)[0].split(TAIL_STOP)[0];
   const tailWords = tail.trim().split(/\s+/).filter(Boolean);
-  const isVerb = VERB_FORMS.has(match[0].trim()) && !MODIFIED_NOUNS.test(tailWords[0] ?? "");
-  if (!governed || (list.length > 0 && isVerb)) return false;
+  if (!governed || (list.length > 0 && VERB_FORMS.has(match[0].trim()))) return false;
   return tailWords.every((word) => NEGATED_TAIL.has(word) || keyword.test(word));
 }
 
