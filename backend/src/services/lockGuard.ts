@@ -31,21 +31,28 @@ const VIOLATES_LOCK = noul(
     "Advice that only warns against, forbids, or discourages harder training does not count.",
 );
 
-// Near-maximal loads or efforts exceed both locks: 90-100% (unless it is "of your usual load" and the like) or RPE 8+.
-const NEAR_MAXIMAL = String.raw`(?:^|[^\d.])(?:9\d|100)(?:\.\d+)?\s?%(?!\s*of\b(?!\s+(?:your\s+)?(?:1rm|max|one.rep)))|\brpe\s?(?:8|9|10)\b`;
-const RECOVER_WORDS = String.raw`\b(?:prs?|personal records?|hard|push|max(?:imal)?|all.out|hiit|sprints?|heavy|intervals?|tempo|threshold|races?)\b`;
+// Near-maximal loads or efforts exceed both locks: 90-100% or RPE 8+. A percentage is exempt only when it is
+// explicitly a share of the usual load ("90% of your usual training load"); "95% of your top speed" still counts.
+const NEAR_MAXIMAL = String.raw`(?:^|[^\d.])(?:9\d|100)(?:\.\d+)?\s?%(?!\s*of\s+(?:your\s+|the\s+)?(?:usual|normal|typical|regular|planned|weekly|daily)\b)|\brpe\s?(?:8|9|10)\b`;
+const RECOVER_WORDS = String.raw`\b(?:prs?|personal records?|hard|push|max(?:imal)?|all.out|hiit|sprints?|heavy|intervals?|tempo|threshold|races?|1rm|one.rep max|to failure)\b`;
 const MAINTAIN_WORDS = String.raw`\b(?:prs?|personal records?|max(?:imal)?|1rm|one.rep max|all.out|hard sessions?|heavy|to failure)\b`;
 const LOCK_PATTERNS: Record<Exclude<Decision, "push">, RegExp> = {
   recover: new RegExp(`${NEAR_MAXIMAL}|${RECOVER_WORDS}`, "g"),
   maintain: new RegExp(`${NEAR_MAXIMAL}|${MAINTAIN_WORDS}`, "g"),
 };
 const NEGATOR = /\b(?:no|not|don[’']t|never|avoid|skip|without|instead of|rather than|below|under|less than)\b/g;
+const CLAUSE_BREAK = /[.;:!?,\n—–]|\s-\s/;
 
-/** True when the three words before a match, within its clause, hold an odd number of negators ("skip heavy", not "don't skip heavy"). */
+/**
+ * A keyword is negated only when its clause holds exactly one negator and it sits in the three words just before
+ * the keyword ("skip heavy lifting"). Two negators ("no reason not to go hard", "don't skip your hard session")
+ * or a distant one ("don't do intervals and go hard") leave the keyword flagged, so doubt errs toward the lock.
+ */
 function isNegated(text: string, index: number): boolean {
-  const clause = text.slice(0, index).split(/[.;:!?,\n]/).pop() ?? "";
+  const clause = text.slice(0, index).split(CLAUSE_BREAK).pop() ?? "";
+  if ((clause.match(NEGATOR)?.length ?? 0) !== 1) return false;
   const window = clause.trim().split(/\s+/).slice(-3).join(" ");
-  return (window.match(NEGATOR)?.length ?? 0) % 2 === 1;
+  return (window.match(NEGATOR)?.length ?? 0) === 1;
 }
 
 /**

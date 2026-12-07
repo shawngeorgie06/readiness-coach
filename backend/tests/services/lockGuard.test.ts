@@ -60,6 +60,17 @@ describe("regexViolatesLock", () => {
   it("still flags a negated warning that is negated again, or a keyword in a later clause", () => {
     expect(regexViolatesLock("recover", "Don't skip your hard session.")).toBe(true);
     expect(regexViolatesLock("recover", "No PRs today, but go hard on intervals.")).toBe(true);
+    expect(regexViolatesLock("recover", "No reason not to go hard.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Don't hold back—go all-out.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Don’t hold back - go all-out.")).toBe(true);
+    expect(regexViolatesLock("recover", "Don't do intervals and go hard.")).toBe(true);
+    expect(regexViolatesLock("recover", "Not too hard, but hit a PR.")).toBe(true);
+  });
+
+  it("flags near-maximal targets that are not a share of the usual load", () => {
+    expect(regexViolatesLock("maintain", "Finish at 95% of your top speed.")).toBe(true);
+    expect(regexViolatesLock("recover", "Work up to 95% of your estimated 1RM.")).toBe(true);
+    expect(regexViolatesLock("recover", "Test your 1RM today.")).toBe(true);
   });
 
   it("does not flag either locked directive", () => {
