@@ -31,19 +31,35 @@ const VIOLATES_LOCK = noul(
     "Advice that only warns against, forbids, or discourages harder training does not count.",
 );
 
+// Near-maximal loads or efforts exceed both locks: 90-100% (unless it is "of your usual load" and the like) or RPE 8+.
+const NEAR_MAXIMAL = String.raw`(?:^|[^\d.])(?:9\d|100)(?:\.\d+)?\s?%(?!\s*of\b(?!\s+(?:your\s+)?(?:1rm|max|one.rep)))|\brpe\s?(?:8|9|10)\b`;
+const RECOVER_WORDS = String.raw`\b(?:prs?|personal records?|hard|push|max(?:imal)?|all.out|hiit|sprints?|heavy|intervals?|tempo|threshold|races?)\b`;
+const MAINTAIN_WORDS = String.raw`\b(?:prs?|personal records?|max(?:imal)?|1rm|one.rep max|all.out|hard sessions?|heavy|to failure)\b`;
+const LOCK_PATTERNS: Record<Exclude<Decision, "push">, RegExp> = {
+  recover: new RegExp(`${NEAR_MAXIMAL}|${RECOVER_WORDS}`, "g"),
+  maintain: new RegExp(`${NEAR_MAXIMAL}|${MAINTAIN_WORDS}`, "g"),
+};
+const NEGATOR = /\b(?:no|not|don[’']t|never|avoid|skip|without|instead of|rather than|below|under|less than)\b/g;
+
+/** True when the three words before a match, within its clause, hold an odd number of negators ("skip heavy", not "don't skip heavy"). */
+function isNegated(text: string, index: number): boolean {
+  const clause = text.slice(0, index).split(/[.;:!?,\n]/).pop() ?? "";
+  const window = clause.trim().split(/\s+/).slice(-3).join(" ");
+  return (window.match(NEGATOR)?.length ?? 0) % 2 === 1;
+}
+
 /**
  * Keyword fallback: the original check, kept for when Jev is unconfigured, unsure, or unreachable.
  * It is a heuristic and cannot catch every phrasing; Jev is the primary check when configured.
+ * A keyword counts only when it is not negated in its own clause, so warnings like "skip heavy lifting" pass.
  */
 export function regexViolatesLock(locked: Decision, advice: string): boolean {
-  const text = advice.toLowerCase();
   if (locked === "push") return false;
-  // Near-maximal loads or efforts (90%+ or RPE 8+) exceed both locks, however they are worded.
-  if (/(?:^|[^\d.])(?:9\d|100)(?:\.\d+)?\s?%|\brpe\s?(?:8|9|10)\b/.test(text)) return true;
-  if (locked === "recover") {
-    return /\b(pr|personal record|hard|push|max(?:imal)?|all.out|hiit|sprint|heavy|intervals?|tempo|threshold|race)\b/.test(text);
+  const text = advice.toLowerCase();
+  for (const match of text.matchAll(LOCK_PATTERNS[locked])) {
+    if (!isNegated(text, match.index)) return true;
   }
-  return /\b(pr|personal record|max(?:imal)?|1rm|one.rep max|all.out|hard session|heavy|to failure)\b/.test(text);
+  return false;
 }
 
 /** HTTP statuses that will fail the same way on every request until the configuration changes. */

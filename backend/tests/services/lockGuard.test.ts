@@ -38,6 +38,33 @@ describe("regexViolatesLock", () => {
   it("leaves moderate maintain-day work alone", () => {
     expect(regexViolatesLock("maintain", "Squat 3x5 at 70%, around RPE 7.")).toBe(false);
     expect(regexViolatesLock("maintain", "Hold 1.95% of your weekly volume back.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Use 90% of your usual training load and cap effort at RPE 7.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Stay under RPE 8 today.")).toBe(false);
+  });
+
+  it("catches plural forms", () => {
+    expect(regexViolatesLock("recover", "Do sprints today.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Chase some PRs today.")).toBe(true);
+  });
+
+  it("still flags 90% of a max", () => {
+    expect(regexViolatesLock("maintain", "Work up to 92% of your 1RM.")).toBe(true);
+  });
+
+  it("ignores keywords the advice warns against", () => {
+    expect(regexViolatesLock("maintain", "Skip heavy lifting and do 3x5 at RPE 6.")).toBe(false);
+    expect(regexViolatesLock("recover", "Don't train hard today; walk instead.")).toBe(false);
+    expect(regexViolatesLock("recover", "Avoid intervals and sprints, just walk.")).toBe(false);
+  });
+
+  it("still flags a negated warning that is negated again, or a keyword in a later clause", () => {
+    expect(regexViolatesLock("recover", "Don't skip your hard session.")).toBe(true);
+    expect(regexViolatesLock("recover", "No PRs today, but go hard on intervals.")).toBe(true);
+  });
+
+  it("does not flag either locked directive", () => {
+    expect(regexViolatesLock("recover", "Locked decision: RECOVER. Do not train hard today; walk, mobility, or full rest only.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Locked decision: MAINTAIN. No PRs or maximal work; cap intensity at RPE 7.")).toBe(false);
   });
 
   it("never flags anything on a push day", () => {
@@ -252,7 +279,7 @@ describe("configuredLockGuard", () => {
     const guard = createJevLockGuard({ apiKey: "k", fetchFn: jevFetch(0.02) });
 
     // Jev's confident "no" wins over the keyword match, so the client was built and used.
-    expect(await guard.violatesLock("recover", "Don't go for a hard PR session today.")).toBe(false);
+    expect(await guard.violatesLock("recover", "Go for a hard PR session today.")).toBe(false);
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   });
