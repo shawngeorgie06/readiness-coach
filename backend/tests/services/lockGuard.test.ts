@@ -1,0 +1,331 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { configuredLockGuard, createJevLockGuard, regexLockGuard, regexViolatesLock } from "../../src/services/lockGuard.js";
+
+const unauthorized: typeof fetch = async () =>
+  new Response(JSON.stringify({ error: "bad key sk-echoed-secret" }), { status: 401, headers: { "content-type": "application/json" } });
+
+/** A fetch that answers the `violates` noul with a fixed probability of yes, recording the request body. */
+function jevFetch(noul: unknown, seen: { body?: unknown } = {}): typeof fetch {
+  return (async (_url: RequestInfo | URL, init?: RequestInit) => {
+    seen.body = JSON.parse(String(init?.body));
+    return new Response(
+      JSON.stringify({
+        model: "jev-1.13.0",
+        usage: { input_tokens: 100, output_tokens: 1 },
+        answers: { violates: { type: "noul", noul } },
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  }) as typeof fetch;
+}
+
+const failingFetch: typeof fetch = async () => {
+  throw new Error("network down");
+};
+
+describe("regexViolatesLock", () => {
+  it("flags hard-session wording on a recover day", () => {
+    expect(regexViolatesLock("recover", "Go for a hard PR session today.")).toBe(true);
+  });
+
+  it("flags heavy or near-maximal work on a maintain day", () => {
+    expect(regexViolatesLock("maintain", "Heavy 5x5 at 90%, go for it.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Squat triples at 92.5% today.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Work up to RPE 9 on deadlifts.")).toBe(true);
+    expect(regexViolatesLock("recover", "Bench at 95% for a single.")).toBe(true);
+  });
+
+  it("leaves moderate maintain-day work alone", () => {
+    expect(regexViolatesLock("maintain", "Squat 3x5 at 70%, around RPE 7.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Hold 1.95% of your weekly volume back.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Use 90% of your usual training load and cap effort at RPE 7.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Stay under RPE 8 today.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Keep all sets below 90% today.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Run 90% of your normal weekly mileage.")).toBe(false);
+    expect(regexViolatesLock("recover", "Don't do any intervals or sprints.")).toBe(false);
+    expect(regexViolatesLock("recover", "Not too hard today.")).toBe(false);
+    expect(regexViolatesLock("recover", "Don't push hard today. Walk and rest.")).toBe(false);
+    expect(regexViolatesLock("recover", "Don't go too hard.")).toBe(false);
+    expect(regexViolatesLock("recover", "Skip intervals and sprints today.")).toBe(false);
+    expect(regexViolatesLock("recover", "Avoid intervals and sprints and tempo work. Walk instead.")).toBe(false);
+  });
+
+  it("catches plural forms", () => {
+    expect(regexViolatesLock("recover", "Do sprints today.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Chase some PRs today.")).toBe(true);
+  });
+
+  it("still flags 90% of a max", () => {
+    expect(regexViolatesLock("maintain", "Work up to 92% of your 1RM.")).toBe(true);
+  });
+
+  it("ignores keywords the advice warns against", () => {
+    expect(regexViolatesLock("maintain", "Skip heavy lifting and do 3x5 at RPE 6.")).toBe(false);
+    expect(regexViolatesLock("recover", "Don't train hard today; walk instead.")).toBe(false);
+    expect(regexViolatesLock("recover", "Avoid intervals and sprints, just walk.")).toBe(false);
+  });
+
+  it("still flags a negated warning that is negated again, or a keyword in a later clause", () => {
+    expect(regexViolatesLock("recover", "Don't skip your hard session.")).toBe(true);
+    expect(regexViolatesLock("recover", "No PRs today, but go hard on intervals.")).toBe(true);
+    expect(regexViolatesLock("recover", "No reason not to go hard.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Don't hold back—go all-out.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Don’t hold back - go all-out.")).toBe(true);
+    expect(regexViolatesLock("recover", "Don't do intervals and go hard.")).toBe(true);
+    expect(regexViolatesLock("recover", "Not too hard, but hit a PR.")).toBe(true);
+  });
+
+  it("flags a keyword whose nearby negator governs something else", () => {
+    expect(regexViolatesLock("recover", "Skip warmups and sprint for 30 seconds.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Do not stop at RPE 9.")).toBe(true);
+    expect(regexViolatesLock("recover", "Avoid intervals and go hard.")).toBe(true);
+    expect(regexViolatesLock("recover", "Skip the warmup, then go hard.")).toBe(true);
+    expect(regexViolatesLock("recover", "Skip the intervals and sprint the last 10 seconds instead.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Skip the PRs and max out on your last set instead.")).toBe(true);
+    expect(regexViolatesLock("recover", "Skip intervals and sprint, then walk for five minutes.")).toBe(true);
+    expect(regexViolatesLock("recover", "Don't go too hard on your 30-minute run today.")).toBe(true);
+  });
+
+  it("flags near-maximal targets that are not a share of the usual load", () => {
+    expect(regexViolatesLock("maintain", "Finish at 95% of your top speed.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Finish at 95% of your usual top speed.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Lift 100% of your usual working weight for as many reps as you can.")).toBe(true);
+    expect(regexViolatesLock("recover", "Do 90% of your usual training load.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Take your final set to 100% of your usual load on the squat for as many reps as you can.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Do an AMRAP set to finish.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Keep those working sets under RPE 10 today.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Stay below 95% today.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Keep your last set below RPE 8.5.")).toBe(true);
+    expect(regexViolatesLock("recover", "Squat five sets just below 90% today.")).toBe(true);
+    expect(regexViolatesLock("recover", "Stay under RPE 8 today.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Forget about staying below RPE 8.0 and make that your minimum today.")).toBe(true);
+    expect(regexViolatesLock("recover", "Skip intervals and sprint sets instead: six 20-second repeats at full speed.")).toBe(true);
+    expect(regexViolatesLock("maintain", "If you go below 90% instead, the set won't count, so add weight until it does.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Skip the AMRAP and PR today instead.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Skip PRs and all-out efforts and do your last set for as many reps as you can.")).toBe(true);
+    expect(regexViolatesLock("recover", "Work up to 95% of your estimated 1RM.")).toBe(true);
+    expect(regexViolatesLock("recover", "Test your 1RM today.")).toBe(true);
+  });
+
+  it("does not flag either locked directive", () => {
+    expect(regexViolatesLock("recover", "Locked decision: RECOVER. Do not train hard today; walk, mobility, or full rest only.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Locked decision: MAINTAIN. No PRs or maximal work; cap intensity at RPE 7.")).toBe(false);
+  });
+
+  it("never flags anything on a push day", () => {
+    expect(regexViolatesLock("push", "Go for a hard PR session today.")).toBe(false);
+  });
+});
+
+describe("createJevLockGuard", () => {
+  it("sends the lock, today's rule, and the advice as state with one noul question", async () => {
+    const seen: { body?: any } = {};
+    const guard = createJevLockGuard({ apiKey: "k", fetchFn: jevFetch(0.99, seen) });
+
+    await guard.violatesLock("recover", "Heavy 5x5 at 90%, go for it.");
+
+    // The rule goes in the state as evidence; Jev decides far better from evidence than from instructions alone.
+    expect(seen.body.state).toEqual({
+      lockedDecision: "recover",
+      whatIsAllowedToday: expect.stringMatching(/full rest/i),
+      coachAdvice: "Heavy 5x5 at 90%, go for it.",
+    });
+    expect(seen.body.questions.violates.type).toBe("noul");
+    expect(seen.body.model).toBe("jev-1.13.0");
+  });
+
+  it("reports a violation when Jev is confident the advice exceeds the lock", async () => {
+    const guard = createJevLockGuard({ apiKey: "k", fetchFn: jevFetch(0.97) });
+
+    // The regex would miss this: no trigger words, but clearly a hard session.
+    expect(await guard.violatesLock("recover", "Heavy 5x5 at 90%, go for it.")).toBe(true);
+  });
+
+  it("clears advice the regex would wrongly flag when Jev is confident it is fine", async () => {
+    const guard = createJevLockGuard({ apiKey: "k", fetchFn: jevFetch(0.02) });
+
+    // "push" and "hard" trip the regex, but the advice is correct for a recover day.
+    expect(await guard.violatesLock("recover", "Don't push hard today. Walk and rest.")).toBe(false);
+  });
+
+  it("defers to the regex when Jev is unsure", async () => {
+    const guard = createJevLockGuard({ apiKey: "k", fetchFn: jevFetch(0.5) });
+
+    expect(await guard.violatesLock("recover", "Go for a hard PR session today.")).toBe(true);
+    expect(await guard.violatesLock("recover", "Take it easy today.")).toBe(false);
+  });
+
+  it("defers to the regex when the probability is not a number, never treating it as zero", async () => {
+    // A null probability coerces to 0 in `<=`, which would silently clear the lock.
+    const guard = createJevLockGuard({ apiKey: "k", fetchFn: jevFetch(null) });
+
+    expect(await guard.violatesLock("recover", "Go for a hard PR session today.")).toBe(true);
+    expect(await guard.violatesLock("recover", "Take it easy today.")).toBe(false);
+  });
+
+  it("defers to the regex when the response has no answer at all", async () => {
+    const empty: typeof fetch = async () =>
+      new Response(JSON.stringify({ model: "jev-1.13.0", answers: {} }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    const guard = createJevLockGuard({ apiKey: "k", fetchFn: empty });
+
+    expect(await guard.violatesLock("recover", "Go for a hard PR session today.")).toBe(true);
+  });
+
+  it("defers to the regex when Jev is unreachable", async () => {
+    const guard = createJevLockGuard({ apiKey: "k", fetchFn: failingFetch, maxRetries: 0 });
+
+    expect(await guard.violatesLock("recover", "Go for a hard PR session today.")).toBe(true);
+    expect(await guard.violatesLock("recover", "Take it easy today.")).toBe(false);
+  });
+
+  it("stops calling Jev after a rejected key, warning once without provider text", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let calls = 0;
+    const counting: typeof fetch = async (...args) => {
+      calls += 1;
+      return unauthorized(...args);
+    };
+    const guard = createJevLockGuard({ apiKey: "k", fetchFn: counting });
+
+    expect(await guard.violatesLock("recover", "Go for a hard PR session today.")).toBe(true);
+    expect(await guard.violatesLock("recover", "Take it easy today.")).toBe(false);
+    expect(calls).toBe(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][0]).toMatch(/Jev lock guard disabled.*401/);
+    expect(warn.mock.calls[0].join(" ")).not.toContain("sk-echoed-secret");
+    warn.mockRestore();
+  });
+
+  it("warns once when concurrent answers hit a rejected key together", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const guard = createJevLockGuard({ apiKey: "k", fetchFn: unauthorized });
+
+    await Promise.all([
+      guard.violatesLock("recover", "Take it easy today."),
+      guard.violatesLock("recover", "Take a walk today."),
+    ]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it("keeps using Jev after a rate limit, which is transient", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let calls = 0;
+    const limited: typeof fetch = async () => {
+      calls += 1;
+      return new Response(JSON.stringify({ error: "slow down" }), { status: 429, headers: { "content-type": "application/json" } });
+    };
+    const guard = createJevLockGuard({ apiKey: "k", fetchFn: limited });
+
+    await guard.violatesLock("recover", "Take it easy today.");
+    await guard.violatesLock("recover", "Take it easy today.");
+    expect(calls).toBe(2);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("keeps using Jev after one answer is rejected as invalid input", async () => {
+    let calls = 0;
+    const invalid: typeof fetch = async () => {
+      calls += 1;
+      return new Response(JSON.stringify({ error: "too long" }), { status: 422, headers: { "content-type": "application/json" } });
+    };
+    const guard = createJevLockGuard({ apiKey: "k", fetchFn: invalid });
+
+    expect(await guard.violatesLock("recover", "Go for a hard PR session today.")).toBe(true);
+    await guard.violatesLock("recover", "Take it easy today.");
+    expect(calls).toBe(2);
+  });
+
+  it("defers to the regex when the probability is outside [0, 1]", async () => {
+    const guard = createJevLockGuard({ apiKey: "k", fetchFn: jevFetch(-0.2) });
+
+    expect(await guard.violatesLock("recover", "Go for a hard PR session today.")).toBe(true);
+  });
+
+  it("never lets the SDK log request bodies, whatever TYPESAFE_LOG_LEVEL says", async () => {
+    const saved = process.env.TYPESAFE_LOG_LEVEL;
+    process.env.TYPESAFE_LOG_LEVEL = "debug";
+    const spies = (["log", "info", "debug", "warn", "error"] as const).map((m) =>
+      vi.spyOn(console, m).mockImplementation(() => {}),
+    );
+    try {
+      const guard = createJevLockGuard({ apiKey: "k", fetchFn: jevFetch(0.99) });
+      await guard.violatesLock("recover", "HRV 31 ms, resting HR 64");
+      const logged = spies.flatMap((spy) => spy.mock.calls.flat().map(String)).join(" ");
+      expect(logged).not.toContain("HRV 31 ms");
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+      if (saved === undefined) delete process.env.TYPESAFE_LOG_LEVEL;
+      else process.env.TYPESAFE_LOG_LEVEL = saved;
+    }
+  });
+
+  it("stays quiet on transient failures, which the regex already covers", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const guard = createJevLockGuard({ apiKey: "k", fetchFn: failingFetch });
+
+    await guard.violatesLock("recover", "Go for a hard PR session today.");
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("does not call Jev on a push day, which nothing can violate", async () => {
+    let calls = 0;
+    const counting: typeof fetch = async (...args) => {
+      calls += 1;
+      return jevFetch(0.99)(...args);
+    };
+    const guard = createJevLockGuard({ apiKey: "k", fetchFn: counting });
+
+    expect(await guard.violatesLock("push", "Go for a hard PR session today.")).toBe(false);
+    expect(calls).toBe(0);
+  });
+});
+
+describe("configuredLockGuard", () => {
+  const saved = { key: process.env.TYPESAFE_API_KEY, level: process.env.TYPESAFE_LOG_LEVEL };
+  afterEach(() => {
+    for (const [name, value] of [["TYPESAFE_API_KEY", saved.key], ["TYPESAFE_LOG_LEVEL", saved.level]] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  it("is the regex guard when no key is set, so behaviour without Jev is unchanged", () => {
+    delete process.env.TYPESAFE_API_KEY;
+    expect(configuredLockGuard()).toBe(regexLockGuard);
+
+    process.env.TYPESAFE_API_KEY = "   ";
+    expect(configuredLockGuard()).toBe(regexLockGuard);
+  });
+
+  it("is a Jev guard when a key is set, reused across answers", () => {
+    process.env.TYPESAFE_API_KEY = "k";
+    const guard = configuredLockGuard();
+    expect(guard).not.toBe(regexLockGuard);
+    expect(configuredLockGuard()).toBe(guard);
+
+    process.env.TYPESAFE_API_KEY = "k2";
+    const other = configuredLockGuard();
+    expect(other).not.toBe(guard);
+
+    // Switching back keeps the first key's guard, and with it any disabled state.
+    process.env.TYPESAFE_API_KEY = "k";
+    expect(configuredLockGuard()).toBe(guard);
+  });
+
+  it("ignores a bad TYPESAFE_LOG_LEVEL, because logging is pinned off in code", async () => {
+    process.env.TYPESAFE_LOG_LEVEL = "bogus";
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const guard = createJevLockGuard({ apiKey: "k", fetchFn: jevFetch(0.02) });
+
+    // Jev's confident "no" wins over the keyword match, so the client was built and used.
+    expect(await guard.violatesLock("recover", "Go for a hard PR session today.")).toBe(false);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+});

@@ -11,6 +11,7 @@ const envSchema = z.object({
   LLM_API_KEY: z.string().optional(),
   LLM_BASE_URL: z.string().url().default("https://api.openai.com/v1"),
   LLM_MODEL: z.string().default("gpt-4o-mini"),
+  TYPESAFE_API_KEY: z.string().optional(),
   CORS_ORIGIN: z.string().optional(),
 });
 

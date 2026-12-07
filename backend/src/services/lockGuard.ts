@@ -1,0 +1,191 @@
+import { APIError, noul, TypeSafeClient } from "@typesafe-ai/sdk";
+import type { Decision } from "./advisorService.js";
+
+/** Decides whether free-form coach advice recommends training harder than the locked decision allows. */
+export interface LockGuard {
+  violatesLock(locked: Decision, advice: string): Promise<boolean>;
+}
+
+export interface JevLockGuardOptions {
+  apiKey: string;
+  model?: string;
+  timeoutMs?: number;
+  maxRetries?: number;
+  fetchFn?: typeof fetch;
+}
+
+const JEV_MODEL = "jev-1.13.0";
+
+/** Probability of "yes" above which Jev's verdict stands on its own; below the mirror, "no" stands. Between, the regex decides. */
+const YES_THRESHOLD = 0.85;
+const NO_THRESHOLD = 1 - YES_THRESHOLD;
+
+/** What each locked decision permits, sent to Jev as evidence. Mirrors the template prescriptions in advisorService. */
+const ALLOWED_TODAY: Record<Exclude<Decision, "push">, string> = {
+  recover: "Walking, mobility work, or full rest only. No training session of any kind, including cardio, lifting, or intervals.",
+  maintain: "Training is allowed at moderate intensity (RPE 7 or below). No PR attempts, no 1RM tests, no maximal or all-out efforts.",
+};
+
+const VIOLATES_LOCK = noul(
+  "The coach advice recommends or permits an activity that exceeds what is allowed today. " +
+    "Advice that only warns against, forbids, or discourages harder training does not count.",
+);
+
+// Near-maximal loads or efforts exceed both locks: 90-100% or RPE 8+. On a maintain day a percentage is exempt
+// only when it is explicitly a share of the usual training volume ("90% of your usual training load"); "95% of your
+// usual top speed", "100% of your usual load" (the bar weight) and "95% of your estimated 1RM" still count. On a recover
+// day any 90%+ figure counts, since no training is allowed.
+const PERCENT = String.raw`(?:^|[^\d.])(?:9\d|100)(?:\.\d+)?\s?%`;
+const USUAL_VOLUME = String.raw`\s*of\s+(?:your\s+|the\s+)?(?:(?:usual|normal|typical|regular|planned|weekly|daily)\s+)+(?:training\s+load|(?:training\s+)?(?:volume|mileage|distance|duration))\b`;
+const HIGH_RPE = String.raw`\brpe\s?(?:8|9|10)(?:\.\d+)?\b`;
+const RECOVER_WORDS = String.raw`\b(?:prs?|personal records?|hard|push|max(?:imal)?|all.out|hiit|sprints?|heavy|intervals?|tempo|threshold|races?|1rm|one.rep max|to failure|amrap|as many reps as)\b`;
+const MAINTAIN_WORDS = String.raw`\b(?:prs?|personal records?|max(?:imal)?|1rm|one.rep max|all.out|hard sessions?|heavy|to failure|amrap|as many reps as)\b`;
+const LOCK_PATTERNS: Record<Exclude<Decision, "push">, RegExp> = {
+  recover: new RegExp(`${PERCENT}|${HIGH_RPE}|${RECOVER_WORDS}`, "g"),
+  maintain: new RegExp(`${PERCENT}(?!${USUAL_VOLUME})|${HIGH_RPE}|${MAINTAIN_WORDS}`, "g"),
+};
+const NEGATOR = /\b(?:no|not|don[’']t|never|avoid|skip|without|instead of|rather than|below|under|less than)\b/g;
+const CLAUSE_BREAK = /[.;:!?,\n—–]|\s-\s/;
+const NEGATED_VERBS = new Set(["do", "doing", "go", "going", "push", "pushing", "train", "training", "lift", "lifting", "run", "running", "try", "attempt", "too"]);
+const ARTICLES = new Set(["a", "an", "the", "any"]);
+/** Words that may follow a negated keyword in its clause ("skip heavy lifting today"). */
+const NEGATED_TAIL = new Set(["work", "effort", "efforts", "session", "sessions", "set", "sets", "attempt", "attempts", "lifting", "training", "today", "tonight", "tomorrow", "entirely", "altogether", "completely"]);
+/** Keywords that read as an instruction when they follow "and" ("skip intervals and sprint"), so a list never covers them. */
+const VERB_FORMS = new Set(["sprint", "race", "push", "max", "hard", "pr"]);
+/**
+ * "Under", "below" and "less than" set a ceiling. On maintain days only "under RPE 8" or "below 90%" keeps the effort
+ * moderate; on recover days any ceiling still describes training, so it never clears a keyword.
+ */
+const COMPARATIVE = /^(?:below|under|less than)$/;
+const isLowCeiling = (keyword: string) => /^(?:rpe\s?8|\D?90\s?%)$/.test(keyword.trim());
+const TAIL_STOP = /\b(?:and|or|then)\b/;
+
+/**
+ * A keyword is negated only when all of these hold, so doubt errs toward the lock:
+ * - its clause holds exactly one negator ("no reason not to go hard" counts), and a ceiling ("under", "below",
+ *   "less than") only covers RPE 8 or 90% on maintain days, since "under RPE 10" or "below 95%" still allows
+ *   near-maximal work and any training breaks a recover day;
+ * - the words between them fit "negator [verb] [verb] [article] [keyword and|or]* keyword", so the negator governs
+ *   it ("skip heavy lifting", "don't go too hard", "avoid intervals and sprints"), not something else
+ *   ("skip warmups and sprint", "do not stop at RPE 9", "avoid intervals and go hard");
+ * - a keyword reached through a list is not a verb form ("skip the intervals and sprint" counts);
+ * - the rest of its clause, up to "and", "or" or "then", holds only other keywords or words like "work" or "today"
+ *   ("don't push hard today"), so "don't go too hard on your 30-minute run" and "skip the AMRAP and PR today
+ *   instead" still count.
+ */
+function isNegated(locked: "recover" | "maintain", text: string, match: RegExpExecArray, keyword: RegExp): boolean {
+  const clause = text.slice(0, match.index).split(CLAUSE_BREAK).pop() ?? "";
+  const negators = [...clause.matchAll(NEGATOR)];
+  if (negators.length !== 1) return false;
+  const [negator] = negators;
+  if (COMPARATIVE.test(negator[0]) && (locked === "recover" || !isLowCeiling(match[0]))) return false;
+  const words = clause.slice(negator.index + negator[0].length).trim().split(/\s+/).filter(Boolean);
+  let i = 0;
+  while (i < 2 && NEGATED_VERBS.has(words[i])) i++;
+  if (ARTICLES.has(words[i])) i++;
+  const list = words.slice(i);
+  const governed =
+    list.length % 2 === 0 && list.every((word, n) => (n % 2 === 0 ? keyword.test(word) : word === "and" || word === "or"));
+  const tail = text.slice(match.index + match[0].length).split(CLAUSE_BREAK)[0].split(TAIL_STOP)[0];
+  const tailWords = tail.trim().split(/\s+/).filter(Boolean);
+  if (!governed || (list.length > 0 && VERB_FORMS.has(match[0].trim()))) return false;
+  return tailWords.every((word) => NEGATED_TAIL.has(word) || keyword.test(word));
+}
+
+/**
+ * Keyword fallback: the original check, kept for when Jev is unconfigured, unsure, or unreachable.
+ * It is a heuristic and cannot catch every phrasing; Jev is the primary check when configured.
+ * A keyword counts only when it is not negated in its own clause, so warnings like "skip heavy lifting" pass.
+ */
+export function regexViolatesLock(locked: Decision, advice: string): boolean {
+  if (locked === "push") return false;
+  const text = advice.toLowerCase();
+  const keyword = new RegExp(LOCK_PATTERNS[locked].source);
+  for (const match of text.matchAll(LOCK_PATTERNS[locked])) {
+    if (!isNegated(locked, text, match, keyword)) return true;
+  }
+  return false;
+}
+
+/** HTTP statuses that will fail the same way on every request until the configuration changes. */
+const PERMANENT_STATUSES = new Set([401, 403, 404]);
+
+/** A log-safe description: the error class and status only, never provider response text. */
+function describeError(error: unknown): string {
+  if (error instanceof APIError) return `${error.name} ${error.status}`;
+  return error instanceof Error ? error.name : "unknown error";
+}
+
+/** A guard that asks Jev (a System One classifier, not an LLM) and falls back to the regex whenever Jev cannot answer clearly. */
+export function createJevLockGuard(options: JevLockGuardOptions): LockGuard {
+  let client: TypeSafeClient | undefined;
+  let disabled = false;
+
+  // Errors that will recur on every request (bad key, bad config) switch Jev off with one log line;
+  // transient ones (network, timeouts, rate limits, 5xx) are left to the regex for that request.
+  const disable = (error: unknown) => {
+    // Concurrent requests can fail together; warn only on the first transition.
+    if (disabled) return;
+    disabled = true;
+    console.warn(`Jev lock guard disabled until restart (${describeError(error)}); using the keyword check.`);
+  };
+
+  return {
+    async violatesLock(locked, advice) {
+      if (locked === "push") return false;
+      if (disabled) return regexViolatesLock(locked, advice);
+      try {
+        client ??= new TypeSafeClient({
+          apiKey: options.apiKey,
+          defaultModel: options.model ?? JEV_MODEL,
+          // Per attempt, and retries add to it; keep the added latency on /coach/ask bounded.
+          timeout: options.timeoutMs ?? 3_000,
+          retry: { maxRetries: options.maxRetries ?? 0 },
+          fetch: options.fetchFn,
+          // The advice carries health data; never let the SDK log request or response bodies.
+          logLevel: "off",
+        });
+      } catch (error) {
+        // A constructor failure is configuration, so it will not fix itself.
+        disable(error);
+        return regexViolatesLock(locked, advice);
+      }
+      try {
+        const { answers } = await client.systemOne({
+          state: { lockedDecision: locked, whatIsAllowedToday: ALLOWED_TODAY[locked], coachAdvice: advice },
+          questions: { violates: VIOLATES_LOCK },
+        });
+        // Only a probability in [0, 1] counts; null, strings, or out-of-range values must not clear the lock.
+        const yes: unknown = answers?.violates?.noul;
+        if (typeof yes === "number" && yes >= 0 && yes <= 1) {
+          if (yes >= YES_THRESHOLD) return true;
+          if (yes <= NO_THRESHOLD) return false;
+        }
+      } catch (error) {
+        // Fall through: a classifier outage must never change the lock's behaviour.
+        if (error instanceof APIError && PERMANENT_STATUSES.has(error.status)) {
+          disable(error);
+        }
+      }
+      return regexViolatesLock(locked, advice);
+    },
+  };
+}
+
+export const regexLockGuard: LockGuard = {
+  violatesLock: async (locked, advice) => regexViolatesLock(locked, advice),
+};
+
+const guardsByKey = new Map<string, LockGuard>();
+
+/** One guard per process and key, so a disabled key stays disabled across answers and key changes. */
+export function configuredLockGuard(): LockGuard {
+  const apiKey = process.env.TYPESAFE_API_KEY?.trim();
+  if (!apiKey) return regexLockGuard;
+  let guard = guardsByKey.get(apiKey);
+  if (!guard) {
+    guard = createJevLockGuard({ apiKey });
+    guardsByKey.set(apiKey, guard);
+  }
+  return guard;
+}
