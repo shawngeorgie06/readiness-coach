@@ -90,6 +90,11 @@ describe("regexViolatesLock", () => {
     expect(regexViolatesLock("maintain", "Finish at 95% of your usual top speed.")).toBe(true);
     expect(regexViolatesLock("maintain", "Lift 100% of your usual working weight for as many reps as you can.")).toBe(true);
     expect(regexViolatesLock("recover", "Do 90% of your usual training load.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Take your final set to 100% of your usual load on the squat for as many reps as you can.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Do an AMRAP set to finish.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Keep those working sets under RPE 10 today.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Stay below 95% today.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Skip PRs and all-out efforts and do your last set for as many reps as you can.")).toBe(true);
     expect(regexViolatesLock("recover", "Work up to 95% of your estimated 1RM.")).toBe(true);
     expect(regexViolatesLock("recover", "Test your 1RM today.")).toBe(true);
   });

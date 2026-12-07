@@ -33,13 +33,13 @@ const VIOLATES_LOCK = noul(
 
 // Near-maximal loads or efforts exceed both locks: 90-100% or RPE 8+. On a maintain day a percentage is exempt
 // only when it is explicitly a share of the usual training volume ("90% of your usual training load"); "95% of your
-// usual top speed", "100% of your usual working weight" and "95% of your estimated 1RM" still count. On a recover
+// usual top speed", "100% of your usual load" (the bar weight) and "95% of your estimated 1RM" still count. On a recover
 // day any 90%+ figure counts, since no training is allowed.
 const PERCENT = String.raw`(?:^|[^\d.])(?:9\d|100)(?:\.\d+)?\s?%`;
-const USUAL_VOLUME = String.raw`\s*of\s+(?:your\s+|the\s+)?(?:(?:usual|normal|typical|regular|planned|weekly|daily)\s+)+(?:training\s+)?(?:load|volume|mileage|distance|duration)\b`;
+const USUAL_VOLUME = String.raw`\s*of\s+(?:your\s+|the\s+)?(?:(?:usual|normal|typical|regular|planned|weekly|daily)\s+)+(?:training\s+load|(?:training\s+)?(?:volume|mileage|distance|duration))\b`;
 const HIGH_RPE = String.raw`\brpe\s?(?:8|9|10)\b`;
-const RECOVER_WORDS = String.raw`\b(?:prs?|personal records?|hard|push|max(?:imal)?|all.out|hiit|sprints?|heavy|intervals?|tempo|threshold|races?|1rm|one.rep max|to failure)\b`;
-const MAINTAIN_WORDS = String.raw`\b(?:prs?|personal records?|max(?:imal)?|1rm|one.rep max|all.out|hard sessions?|heavy|to failure)\b`;
+const RECOVER_WORDS = String.raw`\b(?:prs?|personal records?|hard|push|max(?:imal)?|all.out|hiit|sprints?|heavy|intervals?|tempo|threshold|races?|1rm|one.rep max|to failure|amrap|as many reps as)\b`;
+const MAINTAIN_WORDS = String.raw`\b(?:prs?|personal records?|max(?:imal)?|1rm|one.rep max|all.out|hard sessions?|heavy|to failure|amrap|as many reps as)\b`;
 const LOCK_PATTERNS: Record<Exclude<Decision, "push">, RegExp> = {
   recover: new RegExp(`${PERCENT}|${HIGH_RPE}|${RECOVER_WORDS}`, "g"),
   maintain: new RegExp(`${PERCENT}(?!${USUAL_VOLUME})|${HIGH_RPE}|${MAINTAIN_WORDS}`, "g"),
@@ -52,11 +52,15 @@ const ARTICLES = new Set(["a", "an", "the", "any"]);
 const NEGATED_TAIL = new Set(["work", "effort", "efforts", "session", "sessions", "set", "sets", "attempt", "attempts", "lifting", "training", "today", "tonight", "tomorrow", "entirely", "altogether", "completely"]);
 /** Keywords that read as an instruction when they follow "and" ("skip intervals and sprint"), so a list never covers them. */
 const VERB_FORMS = new Set(["sprint", "race", "push", "max", "hard"]);
+/** "Under", "below" and "less than" set a ceiling; only "under RPE 8" keeps the effort moderate. */
+const COMPARATIVE = /^(?:below|under|less than)$/;
+const isLowCeiling = (keyword: string) => /^rpe\s?8$/.test(keyword.trim());
 const TAIL_STOP = /\b(?:and|or|then|instead)\b/;
 
 /**
  * A keyword is negated only when all of these hold, so doubt errs toward the lock:
- * - its clause holds exactly one negator ("no reason not to go hard" counts);
+ * - its clause holds exactly one negator ("no reason not to go hard" counts), and a ceiling ("under", "below",
+ *   "less than") only covers RPE 8, since "under RPE 10" or "below 95%" still allows near-maximal work;
  * - the words between them fit "negator [verb] [verb] [article] [keyword and|or]* keyword", so the negator governs
  *   it ("skip heavy lifting", "don't go too hard", "avoid intervals and sprints"), not something else
  *   ("skip warmups and sprint", "do not stop at RPE 9", "avoid intervals and go hard");
@@ -69,6 +73,7 @@ function isNegated(text: string, match: RegExpExecArray, keyword: RegExp): boole
   const negators = [...clause.matchAll(NEGATOR)];
   if (negators.length !== 1) return false;
   const [negator] = negators;
+  if (COMPARATIVE.test(negator[0]) && !isLowCeiling(match[0])) return false;
   const words = clause.slice(negator.index + negator[0].length).trim().split(/\s+/).filter(Boolean);
   let i = 0;
   while (i < 2 && NEGATED_VERBS.has(words[i])) i++;
