@@ -1,6 +1,6 @@
 import type { ChatRequest, LlmClient } from "../../src/services/llmClient.js";
 import type { MetricBaseline, TodayBaselines } from "../../src/services/todayBaselines.js";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   askCoach,
   buildTemplateNote,
@@ -123,6 +123,16 @@ describe("enforceAnswerDecisionLock", () => {
 });
 
 describe("askCoach", () => {
+  // askCoach uses the configured guard; clear the key so these tests never call the live Jev API.
+  const savedKey = process.env.TYPESAFE_API_KEY;
+  beforeEach(() => {
+    delete process.env.TYPESAFE_API_KEY;
+  });
+  afterEach(() => {
+    if (savedKey === undefined) delete process.env.TYPESAFE_API_KEY;
+    else process.env.TYPESAFE_API_KEY = savedKey;
+  });
+
   function stub(reply = "Take it easy."): { llm: LlmClient; requests: ChatRequest[] } {
     const requests: ChatRequest[] = [];
     return {

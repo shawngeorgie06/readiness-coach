@@ -45,7 +45,7 @@ export function regexViolatesLock(locked: Decision, advice: string): boolean {
 }
 
 /** HTTP statuses that will fail the same way on every request until the configuration changes. */
-const PERMANENT_STATUSES = new Set([400, 401, 403, 404, 422]);
+const PERMANENT_STATUSES = new Set([401, 403, 404]);
 
 /** A log-safe description: the error class and status only, never provider response text. */
 function describeError(error: unknown): string {

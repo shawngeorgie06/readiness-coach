@@ -131,6 +131,19 @@ describe("createJevLockGuard", () => {
     warn.mockRestore();
   });
 
+  it("keeps using Jev after one answer is rejected as invalid input", async () => {
+    let calls = 0;
+    const invalid: typeof fetch = async () => {
+      calls += 1;
+      return new Response(JSON.stringify({ error: "too long" }), { status: 422, headers: { "content-type": "application/json" } });
+    };
+    const guard = createJevLockGuard({ apiKey: "k", fetchFn: invalid });
+
+    expect(await guard.violatesLock("recover", "Go for a hard PR session today.")).toBe(true);
+    await guard.violatesLock("recover", "Take it easy today.");
+    expect(calls).toBe(2);
+  });
+
   it("defers to the regex when the probability is outside [0, 1]", async () => {
     const guard = createJevLockGuard({ apiKey: "k", fetchFn: jevFetch(-0.2) });
 
