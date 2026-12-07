@@ -284,7 +284,7 @@ struct TrendsView: View {
                     .foregroundStyle(Palette.textSecondary)
             }
             .monospacedDigit()
-            Text("Bars show each day's call: solid Push, faded Maintain, tomato Recover. The ringed dot marks the selected day. Drag to compare days; tap one for its summary. Dashed line: average; solid lines: the 75 push and 50 recover cutoffs.")
+            Text("Bars show each day's call: solid Push, faded Maintain, dark Recover. The ringed dot marks the selected day. Drag to compare days; tap one for its summary. Dashed line: average; solid lines: the 75 push and 50 recover cutoffs.")
                 .font(PosterFont.ui(.footnote))
                 .foregroundStyle(Palette.textSecondary)
         }
@@ -702,12 +702,14 @@ enum HistoryModel {
         let score: Double
     }
 
-    /// Bar fill for a day's saved call on the cobalt chart.
+    /// Bar fill for a day's saved call on the cobalt chart. Each clears 3:1
+    /// against cobalt (cream ~6.5, 65% cream ~3.1, ink ~3.2); tomato stays
+    /// for the selected-day marker, since it reaches only ~1.8.
     static func barFill(_ decision: Decision) -> Color {
         switch decision {
         case .push: return Poster.onCobalt
-        case .maintain: return Poster.onCobalt.opacity(0.5)
-        case .recover: return Poster.tomato
+        case .maintain: return Poster.onCobalt.opacity(0.65)
+        case .recover: return Poster.onTomato
         }
     }
 

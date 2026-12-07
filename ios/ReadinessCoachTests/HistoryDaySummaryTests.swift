@@ -29,7 +29,8 @@ final class HistoryDaySummaryTests: XCTestCase {
         // An overridden Recover day must not look like a Push bar of the same height.
         let fills = Decision.allCases.map(HistoryModel.barFill)
         XCTAssertEqual(Set(fills.map { "\($0)" }).count, Decision.allCases.count)
-        XCTAssertEqual(HistoryModel.barFill(.recover), Poster.tomato)
+        // Tomato is reserved for the selected-day marker.
+        XCTAssertFalse(fills.contains(Poster.tomato))
     }
 
     func testVerdictFollowsTheSavedDecisionNotTheScore() {
