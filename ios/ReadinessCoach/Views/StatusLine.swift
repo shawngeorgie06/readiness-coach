@@ -216,7 +216,7 @@ struct StatusLine: View {
                     layout {
                         HStack {
                             Image(systemName: first.systemImage)
-                                .font(.footnote.weight(.semibold))
+                                .font(PosterFont.ui(.footnote, .bold))
                                 .foregroundStyle(first.color(tones))
                             if typeSize.isAccessibilitySize {
                                 Spacer()
@@ -224,7 +224,7 @@ struct StatusLine: View {
                             }
                         }
                         Text(StatusLineModel.summary(items))
-                            .font(.subheadline.weight(.medium))
+                            .font(PosterFont.ui(.subheadline))
                             .foregroundStyle(tones.primary)
                             .fixedSize(horizontal: false, vertical: true)
                         if !typeSize.isAccessibilitySize {
@@ -257,7 +257,7 @@ struct StatusLine: View {
 
     private var disclosureIcon: some View {
         Image(systemName: "chevron.down")
-            .font(.caption.weight(.semibold))
+            .font(PosterFont.ui(.caption, .bold))
             .foregroundStyle(tones.tertiary)
             .rotationEffect(.degrees(expanded ? 180 : 0))
     }
@@ -269,15 +269,15 @@ struct StatusLine: View {
     private func detail(_ item: StatusItem) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(item.title)
-                .font(.footnote.weight(.semibold))
+                .font(PosterFont.ui(.footnote, .bold))
                 .foregroundStyle(item.textColor(tones))
             Text(item.message)
-                .font(.footnote)
+                .font(PosterFont.ui(.footnote))
                 .foregroundStyle(tones.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let action = item.actionTitle {
                 Button(action, action: onHealthAction)
-                    .font(.footnote.weight(.semibold))
+                    .font(PosterFont.ui(.footnote, .bold))
                     .foregroundStyle(tones.accent)
                     .padding(.top, 2)
             }

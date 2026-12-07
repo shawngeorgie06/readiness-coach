@@ -27,7 +27,7 @@ final class PaletteContrastTests: XCTestCase {
 
     func testTextMeetsAAOnEveryPosterSurface() {
         for style: UIUserInterfaceStyle in [.light, .dark] {
-            for surface in [Palette.canvas, Palette.surface, Palette.surfaceHi] {
+            for surface in [Palette.canvas, Palette.surface] {
                 for text in [Palette.textPrimary, Palette.textSecondary, Palette.textTertiary] {
                     XCTAssertGreaterThanOrEqual(contrast(text, surface, style: style), 4.5)
                 }
@@ -43,7 +43,7 @@ final class PaletteContrastTests: XCTestCase {
             ] {
                 XCTAssertGreaterThanOrEqual(contrast(label, fill, style: style), 4.5)
             }
-            for band in [ScoreBand.mid, .low] {
+            for band in [ScoreBand.high, .mid, .low] {
                 XCTAssertGreaterThanOrEqual(contrast(band.numeralColor, Poster.paper, style: style), 4.5)
             }
         }
@@ -52,17 +52,11 @@ final class PaletteContrastTests: XCTestCase {
     func testPillarMarksHaveContrastAgainstSurface() {
         for style: UIUserInterfaceStyle in [.light, .dark] {
             for pillar in Pillar.allCases {
-                for surface in [Palette.surface, Palette.surfaceHi] {
+                for surface in [Palette.canvas, Palette.surface] {
                     XCTAssertGreaterThanOrEqual(contrast(pillar.color, surface, style: style), 3)
                 }
             }
         }
-    }
-
-    func testSleepPillTextHasAAContrastAgainstItsTintedFill() {
-        // .sleep fill is 14% of the mark hue over Palette.surface.
-        let fill = Color(hex: 0xE0DEEF)
-        XCTAssertGreaterThanOrEqual(contrast(Pill("Sleep", tone: .sleep).textColor, fill), 4.5)
     }
 
     func testPillarNavigationMatchesItsDestination() {

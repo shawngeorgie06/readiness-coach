@@ -80,250 +80,7 @@ struct PillarHeadModel: Equatable {
     }
 }
 
-/// The pillar head and its driver pills, or a head-shaped placeholder while
-/// today's score has never loaded.
-struct PillarHead: View {
-    let model: PillarHeadModel
-    let isLoading: Bool
-
-    var body: some View {
-        if isLoading {
-            SkeletonHead()
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Loading \(model.pillar.title.lowercased()) score")
-        } else {
-            VStack(alignment: .leading, spacing: 16) {
-                ScoreHead(
-                    score: model.score,
-                    verdict: model.pillar.title,
-                    verdictColor: model.verdictColor,
-                    meaning: model.meaning,
-                    note: model.note,
-                    noteSystemImage: model.hasCaveat ? "exclamationmark.circle" : nil,
-                    accessibilityLabel: model.accessibilityLabel
-                )
-                if !model.drivers.isEmpty {
-                    DriverPills(drivers: model.drivers)
-                }
-            }
-        }
-    }
-}
-
-/// Outlined driver pills. Tapping one shows its explanation underneath;
-/// tapping again hides it. Stacks into a list at accessibility sizes.
-struct DriverPills: View {
-    let drivers: [Driver]
-    @State private var selected: Driver?
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if typeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(drivers, id: \.self, content: pill)
-                }
-            } else {
-                FlowLayout(spacing: 8) {
-                    ForEach(drivers, id: \.self, content: pill)
-                }
-            }
-            if let selected {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(selected.text)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Palette.textPrimary)
-                    Text(selected.detail ?? "No further detail for this driver.")
-                        .font(.subheadline)
-                        .foregroundStyle(Palette.textSecondary)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityElement(children: .combine)
-            }
-        }
-        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: selected)
-    }
-
-    private func pill(_ driver: Driver) -> some View {
-        let isOn = selected == driver
-        return Button {
-            selected = isOn ? nil : driver
-        } label: {
-            Text(driver.text)
-                .font(.subheadline)
-                .foregroundStyle(Palette.textPrimary)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(isOn ? Palette.surfaceHi : .clear, in: Capsule())
-                .overlay(Capsule().strokeBorder(isOn ? Palette.accent : Palette.textTertiary.opacity(0.5), lineWidth: 1))
-                .frame(minHeight: Space.target)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(driver.text)
-        .accessibilityHint(isOn ? "Hides the explanation" : "Shows the explanation")
-        .accessibilityAddTraits(isOn ? .isSelected : [])
-    }
-}
-
-/// Lays children out left to right, wrapping onto new lines. Children wider
-/// than the line are offered the full width so their text wraps.
-struct FlowLayout: Layout {
-    var spacing: CGFloat = 8
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
-        let width = rows.map(\.width).max() ?? 0
-        let height = rows.map(\.height).reduce(0, +)
-        return CGSize(width: proposal.width ?? width, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for row in arrange(width: bounds.width, subviews: subviews) {
-            var x = bounds.minX
-            for item in row.items {
-                subviews[item.index].place(
-                    at: CGPoint(x: x, y: y + (row.height - item.size.height) / 2),
-                    proposal: ProposedViewSize(item.size)
-                )
-                x += item.size.width + spacing
-            }
-            y += row.height
-        }
-    }
-
-    private struct Row {
-        var items: [(index: Int, size: CGSize)] = []
-        var width: CGFloat = 0
-        var height: CGFloat = 0
-    }
-
-    private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
-        var rows: [Row] = []
-        var row = Row()
-        for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil))
-            let needed = row.items.isEmpty ? size.width : row.width + spacing + size.width
-            if needed > width, !row.items.isEmpty {
-                rows.append(row)
-                row = Row()
-            }
-            row.width = row.items.isEmpty ? size.width : row.width + spacing + size.width
-            row.height = max(row.height, size.height)
-            row.items.append((index, size))
-        }
-        if !row.items.isEmpty { rows.append(row) }
-        return rows
-    }
-}
-
 // MARK: - Controls and sections
-
-/// One option in a pillar segmented control: a short visible label and the
-/// words VoiceOver reads.
-struct SegmentOption: Hashable {
-    let label: String
-    let spoken: String
-
-    init(_ label: String, spoken: String? = nil) {
-        self.label = label
-        self.spoken = spoken ?? label
-    }
-}
-
-/// Segmented control on the one filled surface. Every segment is a full
-/// 44pt target. Falls back to a menu when the segments don't fit the width.
-struct PillarPicker: View {
-    let name: String
-    let options: [SegmentOption]
-    @Binding var selection: Int
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            segments
-            menu
-        }
-    }
-
-    private var segments: some View {
-        HStack(spacing: 0) {
-            ForEach(options.indices, id: \.self) { index in
-                let isOn = index == selection
-                Button { selection = index } label: {
-                    Text(options[index].label)
-                        .font(.footnote.weight(.semibold))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .foregroundStyle(isOn ? Palette.textPrimary : Palette.textSecondary)
-                        .padding(.horizontal, 12)
-                        .frame(minWidth: Space.target, minHeight: Space.target)
-                        .background {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(isOn ? Palette.surfaceHi : .clear)
-                                .padding(4)
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(options[index].spoken)
-                .accessibilityAddTraits(isOn ? .isSelected : [])
-            }
-        }
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .fixedSize()
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(name)
-    }
-
-    private var menu: some View {
-        Menu {
-            Picker(name, selection: $selection) {
-                ForEach(options.indices, id: \.self) { index in
-                    Text(options[index].spoken).tag(index)
-                }
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Text(options.indices.contains(selection) ? options[selection].label : "")
-                    .multilineTextAlignment(.leading)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption.weight(.semibold))
-                    .accessibilityHidden(true)
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Palette.accent)
-            .frame(minHeight: Space.target)
-            .contentShape(Rectangle())
-        }
-        .accessibilityLabel(name)
-        .accessibilityValue(options.indices.contains(selection) ? options[selection].spoken : "")
-    }
-}
-
-/// An open section whose control sits right of the title, or under it at
-/// accessibility text sizes so nothing overflows.
-struct PillarSection<Control: View, Content: View>: View {
-    let title: String
-    var showsRule = true
-    @ViewBuilder var control: () -> Control
-    @ViewBuilder var content: () -> Content
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        if typeSize.isAccessibilitySize {
-            OpenSection(title, showsRule: showsRule) {
-                control()
-                content()
-            }
-        } else {
-            OpenSection(title: title, showsRule: showsRule, trailing: control, content: content)
-        }
-    }
-}
 
 /// "About …" line that expands an explanation in place.
 struct AboutDisclosure: View {
@@ -341,12 +98,12 @@ struct AboutDisclosure: View {
                         .accessibilityHidden(true)
                     Text(explain.title)
                     Image(systemName: "chevron.down")
-                        .font(.caption.weight(.semibold))
+                        .font(PosterFont.ui(.caption, .bold))
                         .rotationEffect(.degrees(isOpen ? 180 : 0))
                         .accessibilityHidden(true)
                     Spacer(minLength: 0)
                 }
-                .font(.footnote.weight(.semibold))
+                .font(PosterFont.ui(.footnote, .bold))
                 .foregroundStyle(Palette.textSecondary)
                 .frame(minHeight: Space.target)
                 .contentShape(Rectangle())
@@ -355,7 +112,7 @@ struct AboutDisclosure: View {
             .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
             if isOpen {
                 Text(explain.body)
-                    .font(.footnote)
+                    .font(PosterFont.ui(.footnote))
                     .foregroundStyle(Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

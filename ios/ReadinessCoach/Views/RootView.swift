@@ -174,33 +174,3 @@ extension Decision {
         }
     }
 }
-
-/// The locked-decision chip shown wherever the user needs to see the constraint,
-/// including Ask Coach.
-struct DecisionChip: View {
-    let decision: Decision
-
-    var body: some View {
-        Label(decision.title, systemImage: decision.systemImage)
-            .font(.subheadline.weight(.semibold))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(decision.tint.opacity(0.18), in: Capsule())
-            .foregroundStyle(decision.tint)
-            .accessibilityLabel("Locked decision: \(decision.title)")
-    }
-}
-
-struct SectionCard<Content: View>: View {
-    let title: String
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Eyebrow(text: title)
-            content
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
-    }
-}

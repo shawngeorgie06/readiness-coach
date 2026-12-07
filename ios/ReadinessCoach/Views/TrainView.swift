@@ -431,26 +431,20 @@ struct TrainSeries {
     }
 }
 
-/// Circular sport icon. The Load colour is used only for the glyph and tint,
-/// never for text.
+/// Circular sport icon in an ink ring; recovery sessions fill cobalt.
 struct SportBadge: View {
     let sport: String
     var size: CGFloat = 36
 
-    private var tint: Color {
-        switch WorkoutSport.filterCategory(forKey: sport) {
-        case "Recovery": return Palette.recovery
-        case "Other": return Palette.textSecondary
-        default: return Palette.load
-        }
-    }
+    private var isRecovery: Bool { WorkoutSport.filterCategory(forKey: sport) == "Recovery" }
 
     var body: some View {
         Image(systemName: WorkoutSport.symbolName(forKey: sport))
-            .font(.system(size: size * 0.42, weight: .semibold))
-            .foregroundStyle(tint)
+            .font(.system(size: size * 0.42, weight: .bold))
+            .foregroundStyle(isRecovery ? Poster.onCobalt : Poster.ink)
             .frame(width: size, height: size)
-            .background(tint.opacity(0.16), in: Circle())
+            .background(isRecovery ? Poster.cobalt : Poster.paper, in: Circle())
+            .overlay(Circle().strokeBorder(Poster.ink, lineWidth: Poster.rule))
             .accessibilityHidden(true)
     }
 }
@@ -478,10 +472,10 @@ struct WorkoutDetailSheet: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(whenText)
-                .font(.subheadline.weight(.medium))
+                .font(PosterFont.ui(.subheadline))
                 .foregroundStyle(Palette.textPrimary)
             Text(WorkoutSport.detailBlurb(forKey: workout.sport))
-                .font(.subheadline)
+                .font(PosterFont.ui(.subheadline))
                 .foregroundStyle(Palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -497,7 +491,7 @@ struct WorkoutDetailSheet: View {
                     .font(Typeface.numeral(strainSize))
                     .foregroundStyle(Palette.textPrimary)
                 Text("/ 21 strain")
-                    .font(.subheadline)
+                    .font(PosterFont.ui(.subheadline))
                     .foregroundStyle(Palette.textSecondary)
             }
             .accessibilityElement(children: .ignore)
@@ -522,7 +516,7 @@ struct WorkoutDetailSheet: View {
         OpenSection("Heart rate") {
             if workout.avgHrBpm == nil && workout.maxHrBpm == nil {
                 Text("No heart rate recorded for this workout.")
-                    .font(.subheadline)
+                    .font(PosterFont.ui(.subheadline))
                     .foregroundStyle(Palette.textSecondary)
             } else {
                 VStack(spacing: 0) {
@@ -543,7 +537,7 @@ struct WorkoutDetailSheet: View {
         OpenSection("Heart-rate zones") {
             if segments.isEmpty {
                 Text("No heart-rate zone data for this workout.")
-                    .font(.subheadline)
+                    .font(PosterFont.ui(.subheadline))
                     .foregroundStyle(Palette.textSecondary)
             } else {
                 GeometryReader { geo in
@@ -582,7 +576,7 @@ struct WorkoutDetailSheet: View {
                                 }
                             }
                         }
-                        .font(.subheadline.monospacedDigit())
+                        .font(PosterFont.ui(.subheadline).monospacedDigit())
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(minHeight: Space.target)
                         .accessibilityElement(children: .ignore)
@@ -590,7 +584,7 @@ struct WorkoutDetailSheet: View {
                     }
                 }
                 Text(HRZoneSegment.estimateNote)
-                    .font(.footnote)
+                    .font(PosterFont.ui(.footnote))
                     .foregroundStyle(Palette.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -626,7 +620,7 @@ struct WorkoutDetailSheet: View {
                 .frame(minHeight: Space.target)
             }
         }
-        .font(.subheadline)
+        .font(PosterFont.ui(.subheadline))
         .accessibilityElement(children: .combine)
     }
 

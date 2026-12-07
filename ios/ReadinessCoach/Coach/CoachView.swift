@@ -152,8 +152,8 @@ struct CoachScreen: View {
                 inputRow
             }
             Text("AI-generated · explains today's call, can't change it")
-                .font(.caption)
-                .foregroundStyle(Palette.textTertiary)
+                .font(PosterFont.ui(.caption))
+                .foregroundStyle(Palette.textSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity)
@@ -162,7 +162,7 @@ struct CoachScreen: View {
         .padding(.top, 12)
         .padding(.bottom, 10)
         .background(alignment: .top) {
-            Palette.surface.overlay(alignment: .top) { Hairline() }.ignoresSafeArea(edges: .bottom)
+            Palette.surface.overlay(alignment: .top) { PosterRule(weight: Poster.border) }.ignoresSafeArea(edges: .bottom)
         }
     }
 
@@ -173,8 +173,8 @@ struct CoachScreen: View {
                     .overlay(alignment: .topLeading) {
                         if draft.isEmpty {
                             Text(messages.isEmpty ? "Ask something…" : "Ask a follow-up…")
-                                .font(.body)
-                                .foregroundStyle(Palette.textTertiary)
+                                .font(PosterFont.ui(.body))
+                                .foregroundStyle(Palette.textSecondary)
                                 .allowsHitTesting(false)
                                 .accessibilityHidden(true)
                         }
@@ -184,11 +184,11 @@ struct CoachScreen: View {
                     .frame(maxWidth: .infinity, minHeight: Space.target)
                 sendButton
             }
-            .background(Palette.surfaceHi, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .posterField()
             if showsCount {
                 Text("\(draft.utf16.count) / \(CoachConversation.maxQuestionLength)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(draft.utf16.count >= CoachConversation.maxQuestionLength ? Palette.warn : Palette.textTertiary)
+                    .font(PosterFont.ui(.caption).monospacedDigit())
+                    .foregroundStyle(draft.utf16.count >= CoachConversation.maxQuestionLength ? Palette.warn : Palette.textSecondary)
                     .padding(.trailing, 8)
                     .accessibilityLabel("\(draft.utf16.count) of \(CoachConversation.maxQuestionLength) characters")
             }
@@ -206,7 +206,7 @@ struct CoachScreen: View {
     private var sendButton: some View {
         Button(action: send) {
             Image(systemName: "arrow.up")
-                .font(.body.weight(.bold))
+                .font(PosterFont.ui(.body, .extraBold))
                 .frame(width: Space.target - 8, height: Space.target - 8)
         }
         .buttonStyle(CoachSendStyle())
@@ -227,13 +227,11 @@ struct CoachScreen: View {
     private var staleNotice: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("Today's numbers changed since you opened this.")
-                .font(.footnote)
+                .font(PosterFont.ui(.footnote))
                 .foregroundStyle(Palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             Button("Close and refresh Today", action: onRefreshToday)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(Palette.accent)
-                .frame(minHeight: Space.target, alignment: .leading)
+                .buttonStyle(PosterLinkStyle())
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -242,14 +240,10 @@ struct CoachScreen: View {
         Button {
             startOver()
         } label: {
-            Label("Start a new conversation", systemImage: "arrow.counterclockwise")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(Palette.canvas)
-                .frame(maxWidth: .infinity, minHeight: Space.target)
-                .background(Palette.accent, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .contentShape(Rectangle())
+            Text("Start a new conversation")
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PosterButtonStyle())
+        .padding(.trailing, Poster.shadowOffset)
     }
 
     // MARK: Actions
@@ -311,14 +305,15 @@ struct CoachScreen: View {
     }
 }
 
-/// Solid and bright once there is something to send, quiet before that.
+/// Ink and solid once there is something to send, an empty ring before that.
 private struct CoachSendStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(isEnabled ? Palette.canvas : Palette.textTertiary)
-            .background(isEnabled ? Palette.accent : Palette.track, in: Circle())
+            .foregroundStyle(isEnabled ? Poster.paper : Poster.inkMuted)
+            .background(isEnabled ? Poster.ink : Poster.paper, in: Circle())
+            .overlay(Circle().strokeBorder(isEnabled ? Poster.ink : Poster.inkMuted, lineWidth: Poster.rule))
             .scaleEffect(configuration.isPressed ? 0.94 : 1)
             .animation(.easeOut(duration: 0.15), value: isEnabled)
             // The circle stays 36pt; the tappable area is the full target.

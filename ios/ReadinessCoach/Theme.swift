@@ -144,7 +144,6 @@ enum Pillar: CaseIterable, Identifiable {
 enum Palette {
     static let canvas = Poster.paper
     static let surface = Poster.paper
-    static let surfaceHi = Color.adaptive(light: 0xF3EBE1, dark: 0x292930)
     static let hairline = Poster.ink.opacity(0.22)
     static let track = Poster.ink.opacity(0.10)
 
@@ -153,15 +152,18 @@ enum Palette {
     static let textTertiary = Poster.inkMuted
     static let stroke = Poster.ink
     static let strokeSoft = hairline
-    static let accent = Color.adaptive(light: 0x2E4BFF, dark: 0x9CA9FF)
+    static let accent = Poster.cobaltText
 
-    static let recovery = Color.adaptive(light: 0x19697A, dark: 0x75CADD)
-    static let sleep = accent
-    static let load = Color.adaptive(light: 0x84365F, dark: 0xE29AC2)
+    // Pillar series: one each of cobalt, ink and tomato, so charts that draw
+    // all three stay distinguishable.
+    static let recovery = Poster.cobaltText
+    static let sleep = Poster.ink
+    static let load = Poster.tomatoText
 
-    static let success = Color.adaptive(light: 0x146646, dark: 0x79D9B0)
-    static let warn = Color.adaptive(light: 0x795013, dark: 0xF1C478)
-    static let danger = Color.adaptive(light: 0xAD3022, dark: 0xFF9581)
+    // Poster has no green or amber: healthy reads in ink, attention in tomato.
+    static let success = Poster.ink
+    static let warn = Poster.tomatoText
+    static let danger = Poster.tomatoText
 
     static let elevated = surface
     static let mint = recovery
@@ -183,23 +185,15 @@ enum ScoreBand: Equatable {
         if shown >= 75 { self = .high } else if shown >= 50 { self = .mid } else { self = .low }
     }
 
+    /// Ink unless the score is low; only the low band takes tomato.
     var color: Color {
         switch self {
-        case .high: return Palette.success
-        case .mid: return Palette.warn
-        case .low: return Palette.danger
+        case .high, .mid: return Poster.ink
+        case .low: return Poster.tomatoText
         }
     }
 
-    /// Numerals inside pillar gauges: ink when healthy, so
-    /// colour only appears where a pillar is weak.
-    var numeralColor: Color {
-        switch self {
-        case .high: return Palette.textPrimary
-        case .mid: return Palette.warn
-        case .low: return Palette.danger
-        }
-    }
+    var numeralColor: Color { color }
 }
 
 extension Decision {
@@ -241,20 +235,9 @@ enum Space {
     static let target: CGFloat = 44
 }
 
-/// Compact uppercase Poster section label.
-struct Eyebrow: View {
-    let text: String
-    var color: Color = Palette.textSecondary
-    var body: some View {
-        PosterLabel(text, color: color)
-    }
-}
-
 extension View {
     /// Prominent action using the shared Poster treatment.
     func primaryAction() -> some View { buttonStyle(PosterButtonStyle()) }
-
-    func card() -> some View { posterCard() }
 
     func screenBackground() -> some View {
         self
@@ -264,128 +247,5 @@ extension View {
             .toolbarBackground(Palette.canvas, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-struct MetricBar: View {
-    let value: Double
-    let score: Double
-    var height: CGFloat = 4
-    var tint: Color? = nil
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var animated = false
-    var body: some View {
-        GeometryReader { geo in
-            let clamped = min(max(value, 0), 1)
-            ZStack(alignment: .leading) {
-                Capsule().fill(Palette.textPrimary.opacity(0.08))
-                Capsule().fill(tint ?? Palette.band(for: score))
-                    .frame(width: geo.size.width * (animated ? clamped : 0))
-            }
-        }
-        .frame(height: height)
-        .onAppear {
-            if reduceMotion { animated = true } else {
-                withAnimation(.easeOut(duration: 0.7)) { animated = true }
-            }
-        }
-    }
-}
-
-struct Pill: View {
-    enum Tone { case good, warn, accent, sleep, neutral }
-    let text: String
-    var tone: Tone = .neutral
-    init(_ text: String, tone: Tone = .neutral) { self.text = text; self.tone = tone }
-    var textColor: Color { Palette.textPrimary }
-    private var color: Color {
-        switch tone { case .good: return Palette.success; case .warn: return Palette.warn
-        case .accent: return Palette.accent; case .sleep: return Palette.sleep; case .neutral: return Palette.textSecondary }
-    }
-    var body: some View {
-        Text(text)
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(color.opacity(0.14), in: Capsule())
-            .foregroundStyle(textColor)
-    }
-}
-
-/// Icon tint for `AetherListRow` (top-level so it isn't reparented per generic specialization).
-enum AetherRowTone { case neutral, accent, mint, sleep
-    var fg: Color { switch self { case .neutral: return Palette.textSecondary; case .accent: return Palette.load; case .mint: return Palette.recovery; case .sleep: return Palette.sleep } }
-    var bg: Color { switch self { case .neutral: return Palette.surfaceHi; default: return fg.opacity(0.14) } }
-}
-
-struct AetherListRow<Trailing: View>: View {
-    let systemImage: String
-    var tone: AetherRowTone = .neutral
-    let title: String
-    var subtitle: String? = nil
-    @ViewBuilder var trailing: () -> Trailing
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: systemImage).font(.callout.weight(.semibold))
-                .frame(width: 40, height: 40)
-                .foregroundStyle(tone.fg)
-                .background(tone.bg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body.weight(.semibold)).foregroundStyle(Palette.textPrimary)
-                if let subtitle { Text(subtitle).font(.footnote).foregroundStyle(Palette.textSecondary) }
-            }
-            Spacer(minLength: 8)
-            trailing()
-        }
-        .padding(14)
-    }
-}
-
-struct SegmentedRange: View {
-    let options: [String]
-    @Binding var selection: Int
-    init(_ options: [String], selection: Binding<Int>) { self.options = options; self._selection = selection }
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(options.indices, id: \.self) { i in
-                Button { selection = i } label: {
-                    Text(options[i]).font(.footnote.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 36)
-                        .foregroundStyle(selection == i ? Palette.textPrimary : Palette.textSecondary)
-                        .background(selection == i ? Palette.surfaceHi : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selection == i ? .isSelected : [])
-            }
-        }
-        .padding(4)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-}
-
-/// Small stat tile used on the pillar tabs: label, big value, optional unit and
-/// delta, with a thin bar in the metric's colour.
-struct MetricTile: View {
-    enum Tone { case strain, recovery, sleep
-        var color: Color { switch self { case .strain: return Palette.load; case .recovery: return Palette.recovery; case .sleep: return Palette.sleep } } }
-    let label: String
-    let value: String
-    var unit: String? = nil
-    var delta: String? = nil
-    let fraction: Double
-    let tone: Tone
-    var showBar = true
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(label).font(.footnote.weight(.medium)).foregroundStyle(Palette.textSecondary)
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(value).font(.title.weight(.semibold)).monospacedDigit().foregroundStyle(Palette.textPrimary)
-                if let unit { Text(unit).font(.footnote.weight(.medium)).foregroundStyle(Palette.textSecondary) }
-            }
-            if let delta { Text(delta).font(.caption).foregroundStyle(Palette.textSecondary) }
-            if showBar { MetricBar(value: fraction, score: 0, height: 4, tint: tone.color) }
-        }
-        .frame(maxWidth: .infinity, minHeight: 108, alignment: .leading)
-        .padding(14)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }

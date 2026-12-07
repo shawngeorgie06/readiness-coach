@@ -32,23 +32,6 @@ enum SyncFreshness {
         return .fresh
     }
 
-    static func statusLabel(
-        _ freshness: DataFreshness,
-        syncing: Bool,
-        scoreVisible: Bool = false,
-        uploadFailed: Bool = false
-    ) -> (text: String, tone: Pill.Tone) {
-        if syncing && !scoreVisible { return ("Syncing…", .neutral) }
-        if uploadFailed && scoreVisible { return ("Upload pending", .warn) }
-        switch freshness {
-        case .noData: return ("Not synced", .warn)
-        case .fresh: return ("Up to date", .good)
-        case .aging(let relative): return ("Updated \(relative)", .warn)
-        case .stale: return ("Score may be outdated", .warn)
-        case .offline: return ("Offline — cached score", .accent)
-        }
-    }
-
     static func detailLine(
         _ freshness: DataFreshness,
         settings: AppSettings,
@@ -92,39 +75,4 @@ enum SyncFreshness {
         return "Score is loaded, but new Health data didn’t upload (\(detail)). Pull to retry."
     }
 
-}
-
-struct FreshnessBanner: View {
-    let title: String
-    let message: String
-    let color: Color
-    let icon: String
-    var actionTitle: String?
-    var action: (() -> Void)?
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: icon).font(.caption).foregroundStyle(color)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.caption.weight(.semibold)).foregroundStyle(color)
-                Text(message)
-                    .font(.caption2)
-                    .foregroundStyle(Palette.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let actionTitle, let action {
-                    Button(actionTitle, action: action)
-                        .font(.caption.weight(.semibold))
-                        .padding(.top, 2)
-                }
-            }
-            Spacer(minLength: 4)
-        }
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(color.opacity(0.22), lineWidth: 1)
-        )
-    }
 }

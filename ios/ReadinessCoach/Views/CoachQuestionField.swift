@@ -15,8 +15,9 @@ struct CoachQuestionField: UIViewRepresentable {
         let view = UITextView()
         view.delegate = context.coordinator
         view.backgroundColor = .clear
-        view.textColor = UIColor(Palette.textPrimary)
-        view.font = .preferredFont(forTextStyle: .body)
+        view.textColor = UIColor(Poster.ink)
+        view.tintColor = UIColor(Poster.ink)
+        view.font = Self.font()
         view.adjustsFontForContentSizeCategory = true
         view.textContainerInset = .zero
         view.textContainer.lineFragmentPadding = 0
@@ -30,13 +31,19 @@ struct CoachQuestionField: UIViewRepresentable {
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.parent = self
         if view.text != text { view.text = text }
-        let font = UIFont.preferredFont(forTextStyle: .body)
+        let font = Self.font()
         if view.font != font { view.font = font }
         if isFocused, !view.isFirstResponder, view.window != nil {
             view.becomeFirstResponder()
         } else if !isFocused, view.isFirstResponder {
             view.resignFirstResponder()
         }
+    }
+
+    /// Archivo Medium at the body size, scaled for Dynamic Type like `PosterFont.ui(.body)`.
+    private static func font() -> UIFont {
+        let base = UIFont(name: PosterFont.Weight.medium.rawValue, size: 16) ?? .preferredFont(forTextStyle: .body)
+        return UIFontMetrics(forTextStyle: .body).scaledFont(for: base)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {

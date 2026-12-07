@@ -796,7 +796,7 @@ struct TrainWorkoutList: View {
                         .foregroundStyle(Poster.inkSoft)
                 }
                 Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.bold))
+                    .font(PosterFont.ui(.footnote, .extraBold))
                     .foregroundStyle(Poster.ink)
                     .accessibilityHidden(true)
             }

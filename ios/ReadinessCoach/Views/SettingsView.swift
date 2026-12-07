@@ -78,14 +78,14 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
                 ZStack {
-                    Circle().fill(Palette.surfaceHi)
+                    Circle().strokeBorder(Poster.ink, lineWidth: Poster.border)
                     if let initials = Self.initials(settings.isSignedIn ? settings.appleDisplayName : nil) {
                         Text(initials)
-                            .font(.headline.weight(.bold))
+                            .font(PosterFont.display(18, relativeTo: .headline))
                             .foregroundStyle(Palette.textPrimary)
                     } else {
                         Image(systemName: settings.isConfigured ? "person.fill" : "person.slash")
-                            .font(.title3.weight(.semibold))
+                            .font(PosterFont.ui(.title3, .bold))
                             .foregroundStyle(Palette.textSecondary)
                     }
                 }
@@ -94,7 +94,8 @@ struct SettingsView: View {
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(accountTitle)
-                        .font(.title3.weight(.bold))
+                        .font(PosterFont.display(20, relativeTo: .title3))
+                        .textCase(.uppercase)
                         .foregroundStyle(Palette.textPrimary)
                     HStack(spacing: 6) {
                         if settings.isSignedIn || settings.isConfigured {
@@ -105,7 +106,7 @@ struct SettingsView: View {
                         Text(accountStatus)
                             .foregroundStyle(Palette.textSecondary)
                     }
-                    .font(.subheadline)
+                    .font(PosterFont.ui(.subheadline))
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
@@ -120,7 +121,7 @@ struct SettingsView: View {
                 } label: {
                     SettingsRow {
                         Text("Sign out")
-                            .fontWeight(.semibold)
+                            .font(PosterFont.ui(.body, .extraBold))
                             .foregroundStyle(Palette.danger)
                     }
                 }
@@ -169,9 +170,11 @@ struct SettingsView: View {
                 } label: {
                     SettingsRow {
                         Image(systemName: "arrow.triangle.2.circlepath")
-                            .foregroundStyle(Palette.accent)
+                            .foregroundStyle(Poster.ink)
                             .accessibilityHidden(true)
                         Text(sync.isSyncing ? "Syncing…" : "Sync now")
+                            .font(PosterFont.ui(.body, .extraBold))
+                            .underline()
                             .foregroundStyle(Palette.textPrimary)
                         Spacer(minLength: 8)
                         if sync.isSyncing { ProgressView() }
@@ -194,7 +197,7 @@ struct SettingsView: View {
                 }
                 if let summary = sync.lastSyncSummary {
                     Text(summary)
-                        .font(.footnote)
+                        .font(PosterFont.ui(.footnote))
                         .foregroundStyle(Palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 6)
@@ -202,7 +205,7 @@ struct SettingsView: View {
                 if let uploadError = sync.lastUploadError {
                     Label(SyncFreshness.detailLine(.fresh, settings: settings, summary: nil, uploadError: uploadError) ?? uploadError,
                           systemImage: "exclamationmark.triangle")
-                        .font(.footnote)
+                        .font(PosterFont.ui(.footnote))
                         .foregroundStyle(Palette.warn)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 6)
@@ -220,13 +223,13 @@ struct SettingsView: View {
                 case .connected:
                     SettingsRow {
                         Image(systemName: "heart.text.square")
-                            .foregroundStyle(Palette.recovery)
+                            .foregroundStyle(Poster.ink)
                             .accessibilityHidden(true)
                         Text("Health permission request completed")
                             .foregroundStyle(Palette.textPrimary)
                     }
                     Text("iOS does not tell apps whether read access was granted or denied. If data is missing, check your Health permissions.")
-                        .font(.footnote)
+                        .font(PosterFont.ui(.footnote))
                         .foregroundStyle(Palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 case .needsPermission, .none:
@@ -235,9 +238,11 @@ struct SettingsView: View {
                     } label: {
                         SettingsRow {
                             Image(systemName: "heart.text.square")
-                                .foregroundStyle(Palette.accent)
+                                .foregroundStyle(Poster.ink)
                                 .accessibilityHidden(true)
                             Text("Allow Health access")
+                                .font(PosterFont.ui(.body, .extraBold))
+                                .underline()
                                 .foregroundStyle(Palette.textPrimary)
                             Spacer(minLength: 8)
                             if isRequestingHealth { ProgressView() }
@@ -247,19 +252,19 @@ struct SettingsView: View {
                     .disabled(isRequestingHealth)
                 case .unavailable:
                     Text("Health data is not available on this device.")
-                        .font(.subheadline)
+                        .font(PosterFont.ui(.subheadline))
                         .foregroundStyle(Palette.textSecondary)
                         .frame(minHeight: Space.target, alignment: .leading)
                 }
                 if let summary = sync.lastSyncSummary, summary.hasPrefix("Couldn't read Health") {
                     Label(summary, systemImage: "exclamationmark.triangle")
-                        .font(.footnote)
+                        .font(PosterFont.ui(.footnote))
                         .foregroundStyle(Palette.warn)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Text("Reads heart rate, resting HR, HRV, sleep, and workouts. Never writes to Health. Manage permissions in iOS Settings → Health → Data Access & Devices.")
-                    .font(.footnote)
-                    .foregroundStyle(Palette.textTertiary)
+                    .font(PosterFont.ui(.footnote))
+                    .foregroundStyle(Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -292,27 +297,30 @@ struct SettingsView: View {
                         }
                     }
                 ))
-                .tint(Palette.accent)
+                .font(PosterFont.ui(.body))
+                .tint(Poster.cobalt)
                 .frame(minHeight: Space.target)
 
                 if settings.notificationsEnabled {
                     Hairline()
                     DatePicker("Time", selection: notificationTime, displayedComponents: .hourAndMinute)
+                        .font(PosterFont.ui(.body))
+                        .tint(Poster.ink)
                         .frame(minHeight: Space.target)
                 }
 
                 if notificationDenied {
                     Label("Turn on notifications for Readiness Coach in iOS Settings to use this.",
                           systemImage: "bell.slash")
-                        .font(.footnote)
+                        .font(PosterFont.ui(.footnote))
                         .foregroundStyle(Palette.warn)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 6)
                 }
 
                 Text("Delivered daily at your chosen time. Shows your latest synced score — open the app for today's fresh number.")
-                    .font(.footnote)
-                    .foregroundStyle(Palette.textTertiary)
+                    .font(PosterFont.ui(.footnote))
+                    .foregroundStyle(Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 6)
             }
@@ -332,11 +340,11 @@ struct SettingsView: View {
                 .padding(.top, 8)
             } label: {
                 Text("API URL, token and user ID")
-                    .font(.subheadline)
+                    .font(PosterFont.ui(.subheadline))
                     .foregroundStyle(Palette.textSecondary)
                     .frame(minHeight: Space.target, alignment: .leading)
             }
-            .tint(Palette.textSecondary)
+            .tint(Poster.ink)
         }
     }
 
@@ -349,7 +357,9 @@ struct SettingsView: View {
                     showResetConfirm = true
                 } label: {
                     SettingsRow {
-                        Text("Delete local settings").foregroundStyle(Palette.danger)
+                        Text("Delete local settings")
+                            .font(PosterFont.ui(.body, .extraBold))
+                            .foregroundStyle(Palette.danger)
                     }
                 }
                 .buttonStyle(.plain)
@@ -360,6 +370,7 @@ struct SettingsView: View {
                 } label: {
                     SettingsRow {
                         Text(isDeleting ? "Deleting account data…" : "Delete account data")
+                            .font(PosterFont.ui(.body, .extraBold))
                             .foregroundStyle(Palette.danger)
                         Spacer(minLength: 8)
                         if isDeleting { ProgressView() }
@@ -368,13 +379,13 @@ struct SettingsView: View {
                 .buttonStyle(.plain)
                 .disabled(isDeleting)
                 Text("Account deletion permanently erases your user and all synced health samples, workouts, scores, and advisor notes on the server.")
-                    .font(.footnote)
-                    .foregroundStyle(Palette.textTertiary)
+                    .font(PosterFont.ui(.footnote))
+                    .foregroundStyle(Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 6)
                 if let actionMessage {
                     Label(actionMessage, systemImage: "info.circle")
-                        .font(.footnote)
+                        .font(PosterFont.ui(.footnote))
                         .foregroundStyle(Palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 10)
@@ -443,7 +454,7 @@ struct SettingsRow<Content: View>: View {
 
     var body: some View {
         HStack(spacing: 12) { content() }
-            .font(.body)
+            .font(PosterFont.ui(.body))
             .frame(maxWidth: .infinity, minHeight: Space.target, alignment: .leading)
             .padding(.vertical, 4)
             .contentShape(Rectangle())
@@ -463,10 +474,8 @@ struct LabeledField: View {
     @State private var revealed = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(.footnote)
-                .foregroundStyle(Palette.textSecondary)
+        VStack(alignment: .leading, spacing: 6) {
+            PosterLabel(label)
                 .accessibilityHidden(true)
             HStack(spacing: 8) {
                 Group {
@@ -480,8 +489,9 @@ struct LabeledField: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .textContentType(.none)
-                .font(secure || keyboard == .URL ? .body.monospaced() : .body)
+                .font(secure || keyboard == .URL ? .body.monospaced() : PosterFont.ui(.body))
                 .foregroundStyle(Palette.textPrimary)
+                .tint(Poster.ink)
                 .accessibilityLabel(label)
 
                 if secure {
@@ -497,8 +507,10 @@ struct LabeledField: View {
                     .accessibilityLabel(revealed ? "Hide \(label)" : "Show \(label)")
                 }
             }
-            .frame(minHeight: Space.target)
-            Hairline()
+            .padding(.leading, 12)
+            .padding(.trailing, secure ? 0 : 12)
+            .frame(minHeight: 48)
+            .posterField(radius: 12)
         }
     }
 }

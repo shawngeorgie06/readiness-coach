@@ -438,11 +438,11 @@ struct ContentUnavailableCompat: View {
     var body: some View {
         VStack(spacing: 8) {
             Image(systemName: systemImage)
-                .font(.largeTitle)
+                .font(PosterFont.ui(.largeTitle))
                 .foregroundStyle(tones.tertiary)
-            Text(title).font(.headline).foregroundStyle(tones.primary)
+            Text(title).font(PosterFont.ui(.headline, .bold)).foregroundStyle(tones.primary)
             Text(message)
-                .font(.subheadline)
+                .font(PosterFont.ui(.subheadline))
                 .foregroundStyle(tones.secondary)
                 .multilineTextAlignment(.center)
         }

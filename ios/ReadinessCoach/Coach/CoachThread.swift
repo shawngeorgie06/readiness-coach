@@ -43,12 +43,12 @@ private struct UserBubble: View {
         HStack(spacing: 0) {
             Spacer(minLength: typeSize.isAccessibilitySize ? 24 : 56)
             Text(text)
-                .font(.body)
+                .font(PosterFont.ui(.body))
                 .foregroundStyle(Palette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .background(Palette.surfaceHi, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .posterField()
                 .textSelection(.enabled)
         }
         .accessibilityElement(children: .combine)
@@ -56,16 +56,17 @@ private struct UserBubble: View {
     }
 }
 
-/// The coach's mark: a small sparkle in a circle.
+/// The coach's mark: a sparkle on an ink-outlined cobalt disc.
 struct CoachAvatar: View {
-    var size: CGFloat = 28
+    var size: CGFloat = 30
 
     var body: some View {
         Image(systemName: "sparkle")
-            .font(.system(size: size * 0.5, weight: .bold))
-            .foregroundStyle(Palette.canvas)
+            .font(.system(size: size * 0.45, weight: .black))
+            .foregroundStyle(Poster.onCobalt)
             .frame(width: size, height: size)
-            .background(Palette.accent, in: Circle())
+            .background(Poster.cobalt, in: Circle())
+            .overlay(Circle().strokeBorder(Poster.ink, lineWidth: Poster.rule))
             .accessibilityHidden(true)
     }
 }
@@ -107,7 +108,7 @@ private struct CoachAnswer: View {
             VStack(alignment: .leading, spacing: 10) {
                 if !message.text.isEmpty {
                     Text(CoachMarkdown.render(message.text))
-                        .font(.body)
+                        .font(PosterFont.ui(.body))
                         .foregroundStyle(Palette.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
@@ -119,8 +120,8 @@ private struct CoachAnswer: View {
                     } icon: {
                         Image(systemName: "lock.fill")
                     }
-                    .font(.footnote)
-                    .foregroundStyle(Palette.textTertiary)
+                    .font(PosterFont.ui(.footnote))
+                    .foregroundStyle(Palette.textSecondary)
                     .labelStyle(TopAlignedLabelStyle())
                 }
             }
@@ -134,7 +135,7 @@ private struct CoachAnswer: View {
 private struct TopAlignedLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            configuration.icon.font(.caption)
+            configuration.icon.font(PosterFont.ui(.caption))
             configuration.title
         }
     }
@@ -150,8 +151,8 @@ struct TypingIndicator: View {
         HStack(spacing: 5) {
             ForEach(0..<3, id: \.self) { index in
                 Circle()
-                    .fill(Palette.textSecondary)
-                    .frame(width: 7, height: 7)
+                    .fill(Poster.ink)
+                    .frame(width: 8, height: 8)
                     .offset(y: reduceMotion ? 0 : (active ? -4 : 2))
                     .opacity(reduceMotion ? (active ? 1 : 0.35) : 1)
                     .animation(
@@ -181,17 +182,9 @@ struct CoachChips: View {
             ForEach(questions, id: \.self) { question in
                 Button { onAsk(question) } label: {
                     Text(question)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(Palette.textPrimary)
-                        .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .frame(minHeight: Space.target, alignment: .leading)
-                        .overlay(Capsule().strokeBorder(Palette.stroke, lineWidth: 1))
-                        .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PosterChipStyle())
                 .accessibilityLabel("Ask: \(question)")
             }
         }

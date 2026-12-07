@@ -53,12 +53,12 @@ struct ScoreHead: View {
                         .foregroundStyle(verdictColor)
                     if showsChevron {
                         Image(systemName: "chevron.right")
-                            .font(.footnote.weight(.bold))
+                            .font(PosterFont.ui(.footnote, .extraBold))
                             .foregroundStyle(Palette.textTertiary)
                     }
                 }
                 Text(meaning)
-                    .font(.subheadline)
+                    .font(PosterFont.ui(.subheadline))
                     .foregroundStyle(Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let note {
@@ -67,7 +67,7 @@ struct ScoreHead: View {
                     } icon: {
                         if let noteSystemImage { Image(systemName: noteSystemImage) }
                     }
-                    .font(.footnote)
+                    .font(PosterFont.ui(.footnote))
                     .foregroundStyle(Palette.textTertiary)
                     .padding(.top, 2)
                 }

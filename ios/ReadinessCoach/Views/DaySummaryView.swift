@@ -82,7 +82,7 @@ struct DaySummaryView: View {
                         Text("Decision bands: 75+ Push · 50–74 Maintain · under 50 Recover. Overrides can make a call more conservative than its score.")
                         Text("A saved snapshot of your readiness and pillar scores for this day.")
                     }
-                    .font(.footnote)
+                    .font(PosterFont.ui(.footnote))
                     .foregroundStyle(Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 }
@@ -99,15 +99,15 @@ struct DaySummaryView: View {
         let score = summary.score(pillar)
         return HStack(alignment: .center, spacing: 12) {
             Image(systemName: pillar.systemImage)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(pillar.color)
+                .font(PosterFont.ui(.subheadline, .bold))
+                .foregroundStyle(Poster.ink)
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
                 Text(pillar.title)
-                    .font(.body.weight(.semibold))
+                    .font(PosterFont.ui(.body, .bold))
                     .foregroundStyle(Palette.textPrimary)
                 Text("\(pillar.weightPercent)% of readiness")
-                    .font(.footnote)
+                    .font(PosterFont.ui(.footnote))
                     .foregroundStyle(Palette.textTertiary)
             }
             Spacer(minLength: 8)
