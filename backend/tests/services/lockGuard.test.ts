@@ -40,6 +40,9 @@ describe("regexViolatesLock", () => {
     expect(regexViolatesLock("maintain", "Hold 1.95% of your weekly volume back.")).toBe(false);
     expect(regexViolatesLock("maintain", "Use 90% of your usual training load and cap effort at RPE 7.")).toBe(false);
     expect(regexViolatesLock("maintain", "Stay under RPE 8 today.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Run 90% of your normal weekly mileage.")).toBe(false);
+    expect(regexViolatesLock("recover", "Don't do any intervals or sprints.")).toBe(false);
+    expect(regexViolatesLock("recover", "Not too hard today.")).toBe(false);
   });
 
   it("catches plural forms", () => {
@@ -67,8 +70,17 @@ describe("regexViolatesLock", () => {
     expect(regexViolatesLock("recover", "Not too hard, but hit a PR.")).toBe(true);
   });
 
+  it("flags a keyword whose nearby negator governs something else", () => {
+    expect(regexViolatesLock("recover", "Skip warmups and sprint for 30 seconds.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Do not stop at RPE 9.")).toBe(true);
+    expect(regexViolatesLock("recover", "Avoid intervals and go hard.")).toBe(true);
+    expect(regexViolatesLock("recover", "Skip the warmup, then go hard.")).toBe(true);
+  });
+
   it("flags near-maximal targets that are not a share of the usual load", () => {
     expect(regexViolatesLock("maintain", "Finish at 95% of your top speed.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Finish at 95% of your usual top speed.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Lift 95% of your usual working weight.")).toBe(true);
     expect(regexViolatesLock("recover", "Work up to 95% of your estimated 1RM.")).toBe(true);
     expect(regexViolatesLock("recover", "Test your 1RM today.")).toBe(true);
   });

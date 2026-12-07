@@ -32,8 +32,10 @@ const VIOLATES_LOCK = noul(
 );
 
 // Near-maximal loads or efforts exceed both locks: 90-100% or RPE 8+. A percentage is exempt only when it is
-// explicitly a share of the usual load ("90% of your usual training load"); "95% of your top speed" still counts.
-const NEAR_MAXIMAL = String.raw`(?:^|[^\d.])(?:9\d|100)(?:\.\d+)?\s?%(?!\s*of\s+(?:your\s+|the\s+)?(?:usual|normal|typical|regular|planned|weekly|daily)\b)|\brpe\s?(?:8|9|10)\b`;
+// explicitly a share of the usual training volume ("90% of your usual training load"); "95% of your usual top
+// speed" and "95% of your estimated 1RM" still count.
+const USUAL_VOLUME = String.raw`\s*of\s+(?:your\s+|the\s+)?(?:(?:usual|normal|typical|regular|planned|weekly|daily)\s+)+(?:training\s+)?(?:load|volume|mileage|distance|duration)\b`;
+const NEAR_MAXIMAL = String.raw`(?:^|[^\d.])(?:9\d|100)(?:\.\d+)?\s?%(?!${USUAL_VOLUME})|\brpe\s?(?:8|9|10)\b`;
 const RECOVER_WORDS = String.raw`\b(?:prs?|personal records?|hard|push|max(?:imal)?|all.out|hiit|sprints?|heavy|intervals?|tempo|threshold|races?|1rm|one.rep max|to failure)\b`;
 const MAINTAIN_WORDS = String.raw`\b(?:prs?|personal records?|max(?:imal)?|1rm|one.rep max|all.out|hard sessions?|heavy|to failure)\b`;
 const LOCK_PATTERNS: Record<Exclude<Decision, "push">, RegExp> = {
@@ -42,17 +44,27 @@ const LOCK_PATTERNS: Record<Exclude<Decision, "push">, RegExp> = {
 };
 const NEGATOR = /\b(?:no|not|don[’']t|never|avoid|skip|without|instead of|rather than|below|under|less than)\b/g;
 const CLAUSE_BREAK = /[.;:!?,\n—–]|\s-\s/;
+const NEGATED_VERBS = new Set(["do", "doing", "go", "going", "train", "training", "lift", "lifting", "run", "running", "try", "attempt", "too"]);
+const ARTICLES = new Set(["a", "an", "the", "any"]);
 
 /**
- * A keyword is negated only when its clause holds exactly one negator and it sits in the three words just before
- * the keyword ("skip heavy lifting"). Two negators ("no reason not to go hard", "don't skip your hard session")
- * or a distant one ("don't do intervals and go hard") leave the keyword flagged, so doubt errs toward the lock.
+ * A keyword is negated only when its clause holds exactly one negator and the words between them fit
+ * "negator [verb] [article] [keyword and|or]* keyword": "skip heavy lifting", "don't train hard",
+ * "avoid intervals and sprints". Two negators ("no reason not to go hard"), a negator aimed at something
+ * else ("skip warmups and sprint", "do not stop at RPE 9", "avoid intervals and go hard"), or a keyword in a
+ * later clause leave it flagged, so doubt errs toward the lock.
  */
-function isNegated(text: string, index: number): boolean {
+function isNegated(text: string, index: number, keyword: RegExp): boolean {
   const clause = text.slice(0, index).split(CLAUSE_BREAK).pop() ?? "";
-  if ((clause.match(NEGATOR)?.length ?? 0) !== 1) return false;
-  const window = clause.trim().split(/\s+/).slice(-3).join(" ");
-  return (window.match(NEGATOR)?.length ?? 0) === 1;
+  const negators = [...clause.matchAll(NEGATOR)];
+  if (negators.length !== 1) return false;
+  const [negator] = negators;
+  const words = clause.slice(negator.index + negator[0].length).trim().split(/\s+/).filter(Boolean);
+  let i = 0;
+  if (NEGATED_VERBS.has(words[i])) i++;
+  if (ARTICLES.has(words[i])) i++;
+  const rest = words.slice(i);
+  return rest.length % 2 === 0 && rest.every((word, n) => (n % 2 === 0 ? keyword.test(word) : word === "and" || word === "or"));
 }
 
 /**
@@ -63,8 +75,9 @@ function isNegated(text: string, index: number): boolean {
 export function regexViolatesLock(locked: Decision, advice: string): boolean {
   if (locked === "push") return false;
   const text = advice.toLowerCase();
+  const keyword = new RegExp(LOCK_PATTERNS[locked].source);
   for (const match of text.matchAll(LOCK_PATTERNS[locked])) {
-    if (!isNegated(text, match.index)) return true;
+    if (!isNegated(text, match.index, keyword)) return true;
   }
   return false;
 }
