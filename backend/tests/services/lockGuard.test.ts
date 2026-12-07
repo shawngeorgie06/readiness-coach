@@ -28,6 +28,18 @@ describe("regexViolatesLock", () => {
     expect(regexViolatesLock("recover", "Go for a hard PR session today.")).toBe(true);
   });
 
+  it("flags heavy or near-maximal work on a maintain day", () => {
+    expect(regexViolatesLock("maintain", "Heavy 5x5 at 90%, go for it.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Squat triples at 92.5% today.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Work up to RPE 9 on deadlifts.")).toBe(true);
+    expect(regexViolatesLock("recover", "Bench at 95% for a single.")).toBe(true);
+  });
+
+  it("leaves moderate maintain-day work alone", () => {
+    expect(regexViolatesLock("maintain", "Squat 3x5 at 70%, around RPE 7.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Hold 1.95% of your weekly volume back.")).toBe(false);
+  });
+
   it("never flags anything on a push day", () => {
     expect(regexViolatesLock("push", "Go for a hard PR session today.")).toBe(false);
   });
@@ -112,6 +124,18 @@ describe("createJevLockGuard", () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0][0]).toMatch(/Jev lock guard disabled.*401/);
     expect(warn.mock.calls[0].join(" ")).not.toContain("sk-echoed-secret");
+    warn.mockRestore();
+  });
+
+  it("warns once when concurrent answers hit a rejected key together", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const guard = createJevLockGuard({ apiKey: "k", fetchFn: unauthorized });
+
+    await Promise.all([
+      guard.violatesLock("recover", "Take it easy today."),
+      guard.violatesLock("recover", "Take a walk today."),
+    ]);
+    expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
   });
 
@@ -214,15 +238,22 @@ describe("configuredLockGuard", () => {
     expect(configuredLockGuard()).toBe(guard);
 
     process.env.TYPESAFE_API_KEY = "k2";
-    expect(configuredLockGuard()).not.toBe(guard);
+    const other = configuredLockGuard();
+    expect(other).not.toBe(guard);
+
+    // Switching back keeps the first key's guard, and with it any disabled state.
+    process.env.TYPESAFE_API_KEY = "k";
+    expect(configuredLockGuard()).toBe(guard);
   });
 
-  it("still falls back to the regex when the SDK rejects its own environment", async () => {
-    // The SDK constructor throws on a bad TYPESAFE_LOG_LEVEL; that must not take the coach down.
-    process.env.TYPESAFE_API_KEY = "k-bogus-level";
+  it("ignores a bad TYPESAFE_LOG_LEVEL, because logging is pinned off in code", async () => {
     process.env.TYPESAFE_LOG_LEVEL = "bogus";
-    const guard = configuredLockGuard();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const guard = createJevLockGuard({ apiKey: "k", fetchFn: jevFetch(0.02) });
 
-    expect(await guard.violatesLock("recover", "Go for a hard PR session today.")).toBe(true);
+    // Jev's confident "no" wins over the keyword match, so the client was built and used.
+    expect(await guard.violatesLock("recover", "Don't go for a hard PR session today.")).toBe(false);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 });

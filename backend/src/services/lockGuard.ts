@@ -37,11 +37,13 @@ const VIOLATES_LOCK = noul(
  */
 export function regexViolatesLock(locked: Decision, advice: string): boolean {
   const text = advice.toLowerCase();
+  if (locked === "push") return false;
+  // Near-maximal loads or efforts (90%+ or RPE 8+) exceed both locks, however they are worded.
+  if (/(?:^|[^\d.])(?:9\d|100)(?:\.\d+)?\s?%|\brpe\s?(?:8|9|10)\b/.test(text)) return true;
   if (locked === "recover") {
     return /\b(pr|personal record|hard|push|max(?:imal)?|all.out|hiit|sprint|heavy|intervals?|tempo|threshold|race)\b/.test(text);
   }
-  if (locked === "maintain") return /\b(pr|personal record|max(?:imal)?|1rm|one.rep max|all.out|hard session|to failure)\b/.test(text);
-  return false;
+  return /\b(pr|personal record|max(?:imal)?|1rm|one.rep max|all.out|hard session|heavy|to failure)\b/.test(text);
 }
 
 /** HTTP statuses that will fail the same way on every request until the configuration changes. */
@@ -61,6 +63,8 @@ export function createJevLockGuard(options: JevLockGuardOptions): LockGuard {
   // Errors that will recur on every request (bad key, bad config) switch Jev off with one log line;
   // transient ones (network, timeouts, rate limits, 5xx) are left to the regex for that request.
   const disable = (error: unknown) => {
+    // Concurrent requests can fail together; warn only on the first transition.
+    if (disabled) return;
     disabled = true;
     console.warn(`Jev lock guard disabled until restart (${describeError(error)}); using the keyword check.`);
   };
@@ -111,12 +115,16 @@ export const regexLockGuard: LockGuard = {
   violatesLock: async (locked, advice) => regexViolatesLock(locked, advice),
 };
 
-let cached: { apiKey: string; guard: LockGuard } | undefined;
+const guardsByKey = new Map<string, LockGuard>();
 
-/** One guard per process and key, so a disabled guard stays disabled across answers. */
+/** One guard per process and key, so a disabled key stays disabled across answers and key changes. */
 export function configuredLockGuard(): LockGuard {
   const apiKey = process.env.TYPESAFE_API_KEY?.trim();
   if (!apiKey) return regexLockGuard;
-  if (cached?.apiKey !== apiKey) cached = { apiKey, guard: createJevLockGuard({ apiKey }) };
-  return cached.guard;
+  let guard = guardsByKey.get(apiKey);
+  if (!guard) {
+    guard = createJevLockGuard({ apiKey });
+    guardsByKey.set(apiKey, guard);
+  }
+  return guard;
 }
