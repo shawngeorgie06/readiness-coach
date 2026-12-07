@@ -49,7 +49,7 @@ const CLAUSE_BREAK = /[.;:!?,\n—–]|\s-\s/;
 const NEGATED_VERBS = new Set(["do", "doing", "go", "going", "push", "pushing", "train", "training", "lift", "lifting", "run", "running", "try", "attempt", "too"]);
 const ARTICLES = new Set(["a", "an", "the", "any"]);
 /** Words that may follow a negated keyword in its clause ("skip heavy lifting today"). */
-const NEGATED_TAIL = new Set(["work", "effort", "efforts", "session", "sessions", "set", "sets", "attempt", "attempts", "lifting", "training", "today", "tonight", "tomorrow", "entirely", "altogether", "completely", "instead"]);
+const NEGATED_TAIL = new Set(["work", "effort", "efforts", "session", "sessions", "set", "sets", "attempt", "attempts", "lifting", "training", "today", "tonight", "tomorrow", "entirely", "altogether", "completely"]);
 /** Keywords that read as an instruction when they follow "and" ("skip intervals and sprint"), so a list never covers them. */
 const VERB_FORMS = new Set(["sprint", "race", "push", "max", "hard", "pr"]);
 /**
