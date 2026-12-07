@@ -1,4 +1,4 @@
-import { APIConnectionError, APIError, noul, TypeSafeClient } from "@typesafe-ai/sdk";
+import { APIError, noul, TypeSafeClient } from "@typesafe-ai/sdk";
 import type { Decision } from "./advisorService.js";
 
 /** Decides whether free-form coach advice recommends training harder than the locked decision allows. */
@@ -31,34 +31,45 @@ const VIOLATES_LOCK = noul(
     "Advice that only warns against, forbids, or discourages harder training does not count.",
 );
 
-/** Keyword fallback: the original check, kept for when Jev is unconfigured, unsure, or unreachable. */
+/**
+ * Keyword fallback: the original check, kept for when Jev is unconfigured, unsure, or unreachable.
+ * It is a heuristic and cannot catch every phrasing; Jev is the primary check when configured.
+ */
 export function regexViolatesLock(locked: Decision, advice: string): boolean {
   const text = advice.toLowerCase();
-  if (locked === "recover") return /\b(pr|personal record|hard|push|max(?:imal)?|all.out|hiit|sprint)\b/.test(text);
-  if (locked === "maintain") return /\b(pr|personal record|max(?:imal)?|all.out|hard session)\b/.test(text);
+  if (locked === "recover") {
+    return /\b(pr|personal record|hard|push|max(?:imal)?|all.out|hiit|sprint|heavy|intervals?|tempo|threshold|race)\b/.test(text);
+  }
+  if (locked === "maintain") return /\b(pr|personal record|max(?:imal)?|1rm|one.rep max|all.out|hard session|to failure)\b/.test(text);
   return false;
+}
+
+/** HTTP statuses that will fail the same way on every request until the configuration changes. */
+const PERMANENT_STATUSES = new Set([400, 401, 403, 404, 422]);
+
+/** A log-safe description: the error class and status only, never provider response text. */
+function describeError(error: unknown): string {
+  if (error instanceof APIError) return `${error.name} ${error.status}`;
+  return error instanceof Error ? error.name : "unknown error";
 }
 
 /** A guard that asks Jev (a System One classifier, not an LLM) and falls back to the regex whenever Jev cannot answer clearly. */
 export function createJevLockGuard(options: JevLockGuardOptions): LockGuard {
   let client: TypeSafeClient | undefined;
-  let warned = false;
+  let disabled = false;
 
-  // Errors that will recur on every request (bad key, bad config) are worth one line in the log;
-  // transient ones are not, since the regex fallback already handles them.
-  const warnOnce = (error: unknown) => {
-    if (warned) return;
-    const transient = error instanceof APIConnectionError || (error instanceof APIError && error.status >= 500);
-    if (transient) return;
-    warned = true;
-    console.warn(`Jev lock guard disabled until restart: ${error instanceof Error ? error.message : String(error)}`);
+  // Errors that will recur on every request (bad key, bad config) switch Jev off with one log line;
+  // transient ones (network, timeouts, rate limits, 5xx) are left to the regex for that request.
+  const disable = (error: unknown) => {
+    disabled = true;
+    console.warn(`Jev lock guard disabled until restart (${describeError(error)}); using the keyword check.`);
   };
 
   return {
     async violatesLock(locked, advice) {
       if (locked === "push") return false;
+      if (disabled) return regexViolatesLock(locked, advice);
       try {
-        // Built lazily and inside the try: the constructor throws on a bad TYPESAFE_LOG_LEVEL.
         client ??= new TypeSafeClient({
           apiKey: options.apiKey,
           defaultModel: options.model ?? JEV_MODEL,
@@ -66,20 +77,30 @@ export function createJevLockGuard(options: JevLockGuardOptions): LockGuard {
           timeout: options.timeoutMs ?? 3_000,
           retry: { maxRetries: options.maxRetries ?? 0 },
           fetch: options.fetchFn,
+          // The advice carries health data; never let the SDK log request or response bodies.
+          logLevel: "off",
         });
+      } catch (error) {
+        // A constructor failure is configuration, so it will not fix itself.
+        disable(error);
+        return regexViolatesLock(locked, advice);
+      }
+      try {
         const { answers } = await client.systemOne({
           state: { lockedDecision: locked, whatIsAllowedToday: ALLOWED_TODAY[locked], coachAdvice: advice },
           questions: { violates: VIOLATES_LOCK },
         });
-        // Anything but a finite number (null, missing, a string) must not coerce to 0 and clear the lock.
+        // Only a probability in [0, 1] counts; null, strings, or out-of-range values must not clear the lock.
         const yes: unknown = answers?.violates?.noul;
-        if (typeof yes === "number" && Number.isFinite(yes)) {
+        if (typeof yes === "number" && yes >= 0 && yes <= 1) {
           if (yes >= YES_THRESHOLD) return true;
           if (yes <= NO_THRESHOLD) return false;
         }
       } catch (error) {
         // Fall through: a classifier outage must never change the lock's behaviour.
-        warnOnce(error);
+        if (error instanceof APIError && PERMANENT_STATUSES.has(error.status)) {
+          disable(error);
+        }
       }
       return regexViolatesLock(locked, advice);
     },
@@ -90,7 +111,12 @@ export const regexLockGuard: LockGuard = {
   violatesLock: async (locked, advice) => regexViolatesLock(locked, advice),
 };
 
+let cached: { apiKey: string; guard: LockGuard } | undefined;
+
+/** One guard per process and key, so a disabled guard stays disabled across answers. */
 export function configuredLockGuard(): LockGuard {
   const apiKey = process.env.TYPESAFE_API_KEY?.trim();
-  return apiKey ? createJevLockGuard({ apiKey }) : regexLockGuard;
+  if (!apiKey) return regexLockGuard;
+  if (cached?.apiKey !== apiKey) cached = { apiKey, guard: createJevLockGuard({ apiKey }) };
+  return cached.guard;
 }

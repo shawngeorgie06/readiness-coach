@@ -215,26 +215,30 @@ export class CoachUnavailableError extends Error {
   }
 }
 
-function withLockDirective(locked: Decision, answer: string): string {
-  const directive = locked === "recover"
+/** The deterministic answer that replaces any cloud answer flagged as exceeding the lock. */
+export function lockedAnswer(locked: Exclude<Decision, "push">): string {
+  return locked === "recover"
     ? "Locked decision: RECOVER. Do not train hard today; walk, mobility, or full rest only."
     : "Locked decision: MAINTAIN. No PRs or maximal work; cap intensity at RPE 7.";
-  if (answer.trimEnd().endsWith(directive)) return answer;
-  return `${answer.trim()}\n\n${directive}`;
 }
 
-/** Add an explicit correction if a cloud answer tries to exceed the deterministic training constraint. */
+/**
+ * Replace a cloud answer that tries to exceed the deterministic training constraint. Appending a
+ * correction would still show the user the prohibited recommendation, so the whole answer goes.
+ */
 export async function enforceAnswerDecisionLock(
   locked: Decision,
   answer: string,
   guard: LockGuard = configuredLockGuard(),
 ): Promise<string> {
-  return (await guard.violatesLock(locked, answer)) ? withLockDirective(locked, answer) : answer;
+  if (locked === "push") return answer;
+  return (await guard.violatesLock(locked, answer)) ? lockedAnswer(locked) : answer;
 }
 
 /** Client-supplied history gets the keyword check only, so a long chat never costs a classifier call per turn. */
 function enforceHistoryDecisionLock(locked: Decision, answer: string): string {
-  return regexViolatesLock(locked, answer) ? withLockDirective(locked, answer) : answer;
+  if (locked === "push") return answer;
+  return regexViolatesLock(locked, answer) ? lockedAnswer(locked) : answer;
 }
 
 export async function askCoach(

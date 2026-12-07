@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { configuredLockGuard, createJevLockGuard, regexLockGuard, regexViolatesLock } from "../../src/services/lockGuard.js";
 
+const unauthorized: typeof fetch = async () =>
+  new Response(JSON.stringify({ error: "bad key sk-echoed-secret" }), { status: 401, headers: { "content-type": "application/json" } });
+
 /** A fetch that answers the `violates` noul with a fixed probability of yes, recording the request body. */
 function jevFetch(noul: unknown, seen: { body?: unknown } = {}): typeof fetch {
   return (async (_url: RequestInfo | URL, init?: RequestInit) => {
@@ -94,17 +97,62 @@ describe("createJevLockGuard", () => {
     expect(await guard.violatesLock("recover", "Take it easy today.")).toBe(false);
   });
 
-  it("warns once on a rejected key, then keeps using the regex quietly", async () => {
+  it("stops calling Jev after a rejected key, warning once without provider text", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const unauthorized: typeof fetch = async () =>
-      new Response(JSON.stringify({ error: "bad key" }), { status: 401, headers: { "content-type": "application/json" } });
-    const guard = createJevLockGuard({ apiKey: "k", fetchFn: unauthorized });
+    let calls = 0;
+    const counting: typeof fetch = async (...args) => {
+      calls += 1;
+      return unauthorized(...args);
+    };
+    const guard = createJevLockGuard({ apiKey: "k", fetchFn: counting });
 
     expect(await guard.violatesLock("recover", "Go for a hard PR session today.")).toBe(true);
     expect(await guard.violatesLock("recover", "Take it easy today.")).toBe(false);
+    expect(calls).toBe(1);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0][0]).toMatch(/Jev lock guard/);
+    expect(warn.mock.calls[0][0]).toMatch(/Jev lock guard disabled.*401/);
+    expect(warn.mock.calls[0].join(" ")).not.toContain("sk-echoed-secret");
     warn.mockRestore();
+  });
+
+  it("keeps using Jev after a rate limit, which is transient", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let calls = 0;
+    const limited: typeof fetch = async () => {
+      calls += 1;
+      return new Response(JSON.stringify({ error: "slow down" }), { status: 429, headers: { "content-type": "application/json" } });
+    };
+    const guard = createJevLockGuard({ apiKey: "k", fetchFn: limited });
+
+    await guard.violatesLock("recover", "Take it easy today.");
+    await guard.violatesLock("recover", "Take it easy today.");
+    expect(calls).toBe(2);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("defers to the regex when the probability is outside [0, 1]", async () => {
+    const guard = createJevLockGuard({ apiKey: "k", fetchFn: jevFetch(-0.2) });
+
+    expect(await guard.violatesLock("recover", "Go for a hard PR session today.")).toBe(true);
+  });
+
+  it("never lets the SDK log request bodies, whatever TYPESAFE_LOG_LEVEL says", async () => {
+    const saved = process.env.TYPESAFE_LOG_LEVEL;
+    process.env.TYPESAFE_LOG_LEVEL = "debug";
+    const spies = (["log", "info", "debug", "warn", "error"] as const).map((m) =>
+      vi.spyOn(console, m).mockImplementation(() => {}),
+    );
+    try {
+      const guard = createJevLockGuard({ apiKey: "k", fetchFn: jevFetch(0.99) });
+      await guard.violatesLock("recover", "HRV 31 ms, resting HR 64");
+      const logged = spies.flatMap((spy) => spy.mock.calls.flat().map(String)).join(" ");
+      expect(logged).not.toContain("HRV 31 ms");
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+      if (saved === undefined) delete process.env.TYPESAFE_LOG_LEVEL;
+      else process.env.TYPESAFE_LOG_LEVEL = saved;
+    }
   });
 
   it("stays quiet on transient failures, which the regex already covers", async () => {
@@ -146,14 +194,19 @@ describe("configuredLockGuard", () => {
     expect(configuredLockGuard()).toBe(regexLockGuard);
   });
 
-  it("is a Jev guard when a key is set", () => {
+  it("is a Jev guard when a key is set, reused across answers", () => {
     process.env.TYPESAFE_API_KEY = "k";
-    expect(configuredLockGuard()).not.toBe(regexLockGuard);
+    const guard = configuredLockGuard();
+    expect(guard).not.toBe(regexLockGuard);
+    expect(configuredLockGuard()).toBe(guard);
+
+    process.env.TYPESAFE_API_KEY = "k2";
+    expect(configuredLockGuard()).not.toBe(guard);
   });
 
   it("still falls back to the regex when the SDK rejects its own environment", async () => {
     // The SDK constructor throws on a bad TYPESAFE_LOG_LEVEL; that must not take the coach down.
-    process.env.TYPESAFE_API_KEY = "k";
+    process.env.TYPESAFE_API_KEY = "k-bogus-level";
     process.env.TYPESAFE_LOG_LEVEL = "bogus";
     const guard = configuredLockGuard();
 
