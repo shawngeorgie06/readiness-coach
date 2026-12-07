@@ -32,9 +32,9 @@ const VIOLATES_LOCK = noul(
 );
 
 // Near-maximal loads or efforts exceed both locks: 90-100% or RPE 8+. A percentage is exempt only when it is
-// explicitly a share of the usual training volume ("90% of your usual training load"); "95% of your usual top
-// speed" and "95% of your estimated 1RM" still count.
-const USUAL_VOLUME = String.raw`\s*of\s+(?:your\s+|the\s+)?(?:(?:usual|normal|typical|regular|planned|weekly|daily)\s+)+(?:training\s+)?(?:load|volume|mileage|distance|duration)\b`;
+// explicitly a share of the usual training volume or working weight ("90% of your usual training load"); "95% of
+// your usual top speed" and "95% of your estimated 1RM" still count.
+const USUAL_VOLUME = String.raw`\s*of\s+(?:your\s+|the\s+)?(?:(?:usual|normal|typical|regular|planned|weekly|daily)\s+)+(?:training\s+|working\s+)?(?:load|volume|mileage|distance|duration|weights?)\b`;
 const NEAR_MAXIMAL = String.raw`(?:^|[^\d.])(?:9\d|100)(?:\.\d+)?\s?%(?!${USUAL_VOLUME})|\brpe\s?(?:8|9|10)\b`;
 const RECOVER_WORDS = String.raw`\b(?:prs?|personal records?|hard|push|max(?:imal)?|all.out|hiit|sprints?|heavy|intervals?|tempo|threshold|races?|1rm|one.rep max|to failure)\b`;
 const MAINTAIN_WORDS = String.raw`\b(?:prs?|personal records?|max(?:imal)?|1rm|one.rep max|all.out|hard sessions?|heavy|to failure)\b`;
@@ -44,27 +44,35 @@ const LOCK_PATTERNS: Record<Exclude<Decision, "push">, RegExp> = {
 };
 const NEGATOR = /\b(?:no|not|don[’']t|never|avoid|skip|without|instead of|rather than|below|under|less than)\b/g;
 const CLAUSE_BREAK = /[.;:!?,\n—–]|\s-\s/;
-const NEGATED_VERBS = new Set(["do", "doing", "go", "going", "train", "training", "lift", "lifting", "run", "running", "try", "attempt", "too"]);
+const NEGATED_VERBS = new Set(["do", "doing", "go", "going", "push", "pushing", "train", "training", "lift", "lifting", "run", "running", "try", "attempt", "too"]);
 const ARTICLES = new Set(["a", "an", "the", "any"]);
+/** Words that may end a negated list after its last keyword ("avoid intervals and sprints today"). */
+const LIST_TAIL = new Set(["work", "effort", "efforts", "session", "sessions", "set", "sets", "attempt", "attempts", "lifting", "training", "today", "tonight", "tomorrow", "entirely", "altogether", "completely"]);
 
 /**
  * A keyword is negated only when its clause holds exactly one negator and the words between them fit
- * "negator [verb] [article] [keyword and|or]* keyword": "skip heavy lifting", "don't train hard",
- * "avoid intervals and sprints". Two negators ("no reason not to go hard"), a negator aimed at something
- * else ("skip warmups and sprint", "do not stop at RPE 9", "avoid intervals and go hard"), or a keyword in a
- * later clause leave it flagged, so doubt errs toward the lock.
+ * "negator [verb] [verb] [article] [keyword and|or]* keyword": "skip heavy lifting", "don't go too hard",
+ * "avoid intervals and sprints". A keyword reached through a list must also end its clause, apart from
+ * words like "work" or "today", so "skip the intervals and sprint the last 10 seconds" still counts.
+ * Two negators ("no reason not to go hard"), a negator aimed at something else ("skip warmups and sprint",
+ * "do not stop at RPE 9", "avoid intervals and go hard"), or a keyword in a later clause leave it flagged,
+ * so doubt errs toward the lock.
  */
-function isNegated(text: string, index: number, keyword: RegExp): boolean {
-  const clause = text.slice(0, index).split(CLAUSE_BREAK).pop() ?? "";
+function isNegated(text: string, match: RegExpExecArray, keyword: RegExp): boolean {
+  const clause = text.slice(0, match.index).split(CLAUSE_BREAK).pop() ?? "";
   const negators = [...clause.matchAll(NEGATOR)];
   if (negators.length !== 1) return false;
   const [negator] = negators;
   const words = clause.slice(negator.index + negator[0].length).trim().split(/\s+/).filter(Boolean);
   let i = 0;
-  if (NEGATED_VERBS.has(words[i])) i++;
+  while (i < 2 && NEGATED_VERBS.has(words[i])) i++;
   if (ARTICLES.has(words[i])) i++;
-  const rest = words.slice(i);
-  return rest.length % 2 === 0 && rest.every((word, n) => (n % 2 === 0 ? keyword.test(word) : word === "and" || word === "or"));
+  const list = words.slice(i);
+  const governed =
+    list.length % 2 === 0 && list.every((word, n) => (n % 2 === 0 ? keyword.test(word) : word === "and" || word === "or"));
+  if (!governed || list.length === 0) return governed;
+  const tail = text.slice(match.index + match[0].length).split(CLAUSE_BREAK)[0];
+  return tail.trim().split(/\s+/).filter(Boolean).every((word) => LIST_TAIL.has(word));
 }
 
 /**
@@ -77,7 +85,7 @@ export function regexViolatesLock(locked: Decision, advice: string): boolean {
   const text = advice.toLowerCase();
   const keyword = new RegExp(LOCK_PATTERNS[locked].source);
   for (const match of text.matchAll(LOCK_PATTERNS[locked])) {
-    if (!isNegated(text, match.index, keyword)) return true;
+    if (!isNegated(text, match, keyword)) return true;
   }
   return false;
 }
