@@ -14,11 +14,11 @@ final class DesignSystemTests: XCTestCase {
         XCTAssertEqual(ScoreBand(score: 0), .low)
     }
 
-    func testHealthyGaugeNumeralsAreWhiteNotGreen() {
-        XCTAssertEqual(ScoreBand.high.numeralColor, Palette.textPrimary)
-        XCTAssertNotEqual(ScoreBand.high.numeralColor, Palette.success)
-        XCTAssertEqual(ScoreBand.mid.numeralColor, Palette.warn)
-        XCTAssertEqual(ScoreBand.low.numeralColor, Palette.danger)
+    func testGaugeNumeralsAreInkUnlessTheScoreIsLow() {
+        // Poster has no green or amber: only a low score takes colour.
+        XCTAssertEqual(ScoreBand.high.numeralColor, Poster.ink)
+        XCTAssertEqual(ScoreBand.mid.numeralColor, Poster.ink)
+        XCTAssertEqual(ScoreBand.low.numeralColor, Poster.tomatoText)
     }
 
     // MARK: Today head

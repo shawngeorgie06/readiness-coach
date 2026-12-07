@@ -75,7 +75,7 @@ private struct PillarDetailContent: View {
             OpenSection("Today's drivers") {
                 if info.pillar.drivers.isEmpty {
                     Text("No drivers reported for this score yet.")
-                        .font(.subheadline)
+                        .font(PosterFont.ui(.subheadline))
                         .foregroundStyle(Palette.textSecondary)
                 } else {
                     VStack(alignment: .leading, spacing: 0) {
@@ -95,18 +95,18 @@ private struct PillarDetailContent: View {
 
     private func driverRow(_ driver: Driver) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Circle()
-                .fill(identity?.color ?? Palette.textTertiary)
+            Rectangle()
+                .fill(Poster.ink)
                 .frame(width: 6, height: 6)
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(driver.text)
-                    .font(.body.weight(.semibold))
+                    .font(PosterFont.ui(.body, .bold))
                     .foregroundStyle(Palette.textPrimary)
                 if let detail = driver.detail {
                     Text(detail)
-                        .font(.subheadline)
+                        .font(PosterFont.ui(.subheadline))
                         .foregroundStyle(Palette.textSecondary)
                 }
             }
@@ -137,16 +137,16 @@ private struct PillarWeights: View {
         let isThis = pillar == identity
         return HStack(spacing: 12) {
             Image(systemName: pillar.sheetSymbol)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(pillar.color)
+                .font(PosterFont.ui(.footnote, .bold))
+                .foregroundStyle(Poster.ink)
                 .frame(width: 20)
                 .accessibilityHidden(true)
             Text(pillar.title)
-                .font(isThis ? .subheadline.weight(.semibold) : .subheadline)
+                .font(PosterFont.ui(.subheadline, isThis ? .extraBold : .medium))
                 .foregroundStyle(isThis ? Palette.textPrimary : Palette.textSecondary)
             Spacer(minLength: 8)
             Text("\(pillar.weightPercent)%")
-                .font(.subheadline.weight(isThis ? .semibold : .regular).monospacedDigit())
+                .font(PosterFont.ui(.subheadline, isThis ? .extraBold : .medium).monospacedDigit())
                 .foregroundStyle(isThis ? Palette.textPrimary : Palette.textSecondary)
         }
         .frame(minHeight: Space.target)

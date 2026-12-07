@@ -27,7 +27,7 @@ struct OnboardingView: View {
                         statusLine(
                             settings.isConfigured ? "Connected to your backend" : "Add your API token under Advanced to connect.",
                             systemImage: settings.isConfigured ? "checkmark.circle.fill" : "link",
-                            color: settings.isConfigured ? Palette.success : Palette.textTertiary
+                            color: settings.isConfigured ? Poster.ink : Palette.textSecondary
                         )
                         DisclosureGroup(isExpanded: $showAdvanced) {
                             VStack(alignment: .leading, spacing: 12) {
@@ -42,38 +42,32 @@ struct OnboardingView: View {
                                             .foregroundStyle(testColor)
                                             .accessibilityHidden(true)
                                         Text(isTesting ? "Testing…" : "Test connection")
-                                            .foregroundStyle(Palette.textPrimary)
-                                        Spacer(minLength: 8)
-                                        if isTesting { ProgressView() }
+                                        if isTesting { ProgressView().tint(Poster.ink) }
                                     }
-                                    .frame(maxWidth: .infinity, minHeight: Space.target, alignment: .leading)
-                                    .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(PosterOutlineButtonStyle())
                                 .disabled(isTesting || !settings.isConfigured)
                                 .accessibilityValue(testOK == true ? "Connection works" : testOK == false ? "Connection failed" : "")
                             }
                             .padding(.top, 8)
                         } label: {
-                            Text("Advanced")
-                                .font(.subheadline)
-                                .foregroundStyle(Palette.textSecondary)
+                            PosterLabel("Advanced")
                                 .frame(minHeight: Space.target, alignment: .leading)
                         }
-                        .tint(Palette.textSecondary)
+                        .tint(Poster.ink)
                     }
 
                     step(2, "Allow Health access", done: healthStatus == .connected) {
                         Text("Readiness Coach reads heart rate, resting HR, HRV, sleep, and workouts. It never writes to Health.")
-                            .font(.subheadline)
+                            .font(PosterFont.ui(.subheadline))
                             .foregroundStyle(Palette.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                         switch healthStatus {
                         case .connected:
-                            statusLine("Health permission request completed", systemImage: "heart.text.square", color: Palette.recovery)
+                            statusLine("Health permission request completed", systemImage: "heart.text.square", color: Poster.ink)
                             Text("iOS does not tell apps whether read access was granted or denied. If data is missing, check your Health permissions.")
-                                .font(.footnote)
-                                .foregroundStyle(Palette.textTertiary)
+                                .font(PosterFont.ui(.footnote))
+                                .foregroundStyle(Palette.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         case .needsPermission, .none:
                             Button {
@@ -81,33 +75,27 @@ struct OnboardingView: View {
                             } label: {
                                 HStack(spacing: 10) {
                                     Image(systemName: "heart.text.square")
-                                        .foregroundStyle(settings.isConfigured ? Palette.accent : Palette.textTertiary)
                                         .accessibilityHidden(true)
                                     Text("Allow Health access")
-                                        .foregroundStyle(settings.isConfigured ? Palette.textPrimary : Palette.textTertiary)
-                                    Spacer(minLength: 8)
-                                    if isRequestingHealth { ProgressView() }
+                                    if isRequestingHealth { ProgressView().tint(Poster.ink) }
                                 }
-                                .font(.body.weight(.semibold))
-                                .frame(maxWidth: .infinity, minHeight: Space.target, alignment: .leading)
-                                .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PosterOutlineButtonStyle())
                             .disabled(isRequestingHealth || !settings.isConfigured)
                         case .unavailable:
                             Text("Health data is not available on this device.")
-                                .font(.subheadline)
+                                .font(PosterFont.ui(.subheadline))
                                 .foregroundStyle(Palette.textSecondary)
                         }
                     }
 
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Your data")
-                            .font(Typeface.sectionTitle)
-                            .foregroundStyle(Palette.textPrimary)
+                        PosterRule(weight: Poster.border)
+                        PosterLabel("Your data")
                             .accessibilityAddTraits(.isHeader)
+                            .padding(.top, 4)
                         Text("Health readings sync to the backend you connect above, which computes your scores. You can delete them any time in Settings → Data & privacy.")
-                            .font(.footnote)
+                            .font(PosterFont.ui(.footnote))
                             .foregroundStyle(Palette.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -127,26 +115,25 @@ struct OnboardingView: View {
                     }
                     .primaryAction()
                     .disabled(!settings.isConfigured || isFinishing)
+                    .padding(.trailing, Poster.shadowOffset)
                 }
                 .padding(.horizontal, Space.margin)
                 .padding(.top, 8)
                 .padding(.bottom, 24)
             }
             .screenBackground()
-            .navigationTitle("Welcome")
+            .toolbar(.hidden, for: .navigationBar)
             .onAppear { settings.ensureUserId() }
             .task { healthStatus = await health.accessStatus() }
         }
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Readiness Coach")
-                .font(PosterFont.display(34, relativeTo: .largeTitle))
-                .foregroundStyle(Palette.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Text("One score each morning locks the call: Push, Maintain or Recover. The coach only explains it.")
-                .font(.title3)
+        VStack(alignment: .leading, spacing: 14) {
+            PosterLabel("Welcome · Readiness Coach")
+            PosterHeadline(lead: "One score.", highlight: "One call.", tail: "Every morning.", size: 40)
+            Text("Each morning's score locks the call: Push, Maintain or Recover. The coach only explains it.")
+                .font(PosterFont.ui(.title3))
                 .foregroundStyle(Palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -158,29 +145,38 @@ struct OnboardingView: View {
     private func step<Content: View>(_ number: Int, _ title: String, done: Bool,
                                      @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Hairline()
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Group {
-                    if done {
-                        Image(systemName: "checkmark")
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(Palette.success)
-                    } else {
-                        Text("\(number)")
-                            .font(Typeface.value)
-                            .foregroundStyle(Palette.textTertiary)
-                    }
-                }
-                .frame(minWidth: 22, alignment: .leading)
+            PosterRule(weight: Poster.border)
+            HStack(alignment: .center, spacing: 12) {
+                stepBadge(number, done: done)
                 Text(title)
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(Palette.textPrimary)
+                    .textCase(.uppercase)
+                    .font(PosterFont.display(22, relativeTo: .title2))
+                    .foregroundStyle(Poster.ink)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Step \(number): \(title)\(done ? ", done" : "")")
             .accessibilityAddTraits(.isHeader)
             content()
         }
+    }
+
+    /// The step number in an ink ring; a done step fills cobalt with a check.
+    private func stepBadge(_ number: Int, done: Bool) -> some View {
+        Group {
+            if done {
+                Image(systemName: "checkmark")
+                    .font(PosterFont.ui(.subheadline, .black))
+                    .foregroundStyle(Poster.onCobalt)
+            } else {
+                Text("\(number)")
+                    .font(PosterFont.display(16, relativeTo: .headline))
+                    .foregroundStyle(Poster.ink)
+            }
+        }
+        .frame(width: 34, height: 34)
+        .background(done ? Poster.cobalt : Poster.paper, in: Circle())
+        .overlay(Circle().strokeBorder(Poster.ink, lineWidth: Poster.rule))
     }
 
     private func statusLine(_ text: String, systemImage: String, color: Color) -> some View {
@@ -192,15 +188,15 @@ struct OnboardingView: View {
                 .foregroundStyle(Palette.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .font(.subheadline)
+        .font(PosterFont.ui(.subheadline))
         .accessibilityElement(children: .combine)
     }
 
     private var testColor: Color {
         switch testOK {
-        case .some(true): return Palette.success
+        case .some(true): return Poster.ink
         case .some(false): return Palette.danger
-        case nil: return Palette.accent
+        case nil: return Poster.ink
         }
     }
 

@@ -47,17 +47,17 @@ struct ComparisonBadge: View {
             HStack(spacing: 4) {
                 if let arrow = comparison.arrowSymbol {
                     Image(systemName: arrow)
-                        .font(.caption2.weight(.bold))
+                        .font(PosterFont.ui(.caption2, .extraBold))
                 }
                 Text(compact ? comparison.compactText : comparison.summary)
-                    .font(.footnote.weight(.semibold))
+                    .font(PosterFont.ui(.footnote, .bold))
                     .monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)
             }
             .foregroundStyle(comparison.position == nil ? Palette.textTertiary : comparison.tone.color)
             if !compact, let change = comparison.changeText {
                 Text(change)
-                    .font(.footnote)
+                    .font(PosterFont.ui(.footnote))
                     .monospacedDigit()
                     .foregroundStyle(Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -109,7 +109,7 @@ struct ComparisonRow: View {
 
     private var title: some View {
         Text(comparison.metric.title)
-            .font(.subheadline)
+            .font(PosterFont.ui(.subheadline))
             .foregroundStyle(Palette.textSecondary)
     }
 
@@ -119,14 +119,14 @@ struct ComparisonRow: View {
                 .font(Typeface.value)
                 .foregroundStyle(Palette.textPrimary)
             if comparison.today != nil, let unit = comparison.metric.unit {
-                Text(unit).font(.caption).foregroundStyle(Palette.textTertiary)
+                Text(unit).font(PosterFont.ui(.caption)).foregroundStyle(Palette.textTertiary)
             }
         }
     }
 
     private var normal: some View {
         Text(comparison.normalCaption ?? "")
-            .font(.footnote)
+            .font(PosterFont.ui(.footnote))
             .foregroundStyle(Palette.textTertiary)
             .monospacedDigit()
     }

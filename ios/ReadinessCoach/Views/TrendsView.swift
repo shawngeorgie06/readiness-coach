@@ -3,7 +3,7 @@ import UIKit
 import Charts
 
 /// History, pushed from the Today head: the selected day's readiness and pillar
-/// scores up top, readiness bars coloured by decision (drag to scrub, tap a day
+/// scores up top, readiness bars coloured by the saved call (drag to scrub, tap a day
 /// for its read-only summary), then what changed, pillar trends, the latest
 /// drivers and every day in the range. Reads the store only.
 struct TrendsView: View {
@@ -49,8 +49,8 @@ struct TrendsView: View {
                     snapshotSection
                     daysSection(points)
                     Text(HistoryModel.decisionGuide)
-                        .font(.footnote)
-                        .foregroundStyle(Palette.textTertiary)
+                        .font(PosterFont.ui(.footnote))
+                        .foregroundStyle(Palette.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 } else if resource.value == nil, let error = resource.error {
                     readinessSection { EmptyView() }
@@ -156,12 +156,7 @@ struct TrendsView: View {
                 let score = day.score(pillar)
                 let delta = before.map { score - $0.score(pillar) }
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Circle().fill(pillar.color).frame(width: 7, height: 7)
-                        Text(pillar.title)
-                            .font(.footnote)
-                            .foregroundStyle(Palette.textSecondary)
-                    }
+                    PosterLabel(pillar.title, color: Poster.inkSoft)
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text("\(Int(score.rounded()))")
                             .font(Typeface.value)
@@ -169,8 +164,8 @@ struct TrendsView: View {
                             .contentTransition(.numericText(value: score))
                         if let delta {
                             Text(HistoryModel.signed(delta))
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(Palette.textTertiary)
+                                .font(PosterFont.ui(.caption).monospacedDigit())
+                                .foregroundStyle(Palette.textSecondary)
                         }
                     }
                 }
@@ -193,7 +188,7 @@ struct TrendsView: View {
                 }
             } else {
                 OpenSection(title: "Readiness", showsRule: false) {
-                    picker.frame(width: 176)
+                    picker.fixedSize()
                 } content: {
                     content()
                 }
@@ -203,27 +198,62 @@ struct TrendsView: View {
 
     private func bars(_ series: TrendSeries, selected: ReadinessPoint) -> some View {
         let points = series.points
+        let selectedDate = points.firstIndex(where: { $0.id == selected.id }).map { series.dates[$0] }
         return VStack(alignment: .leading, spacing: 10) {
             Chart {
-                ForEach(Array(zip(points, series.dates)), id: \.0.id) { point, date in
-                    BarMark(x: .value("Day", date, unit: .day), y: .value("Readiness", point.readiness))
-                        .foregroundStyle(point.decision.band.color.opacity(point.id == selected.id ? 1 : 0.4))
-                        .cornerRadius(3)
+                if let selectedDate {
+                    // The selected day's column, behind its bar.
+                    BarMark(x: .value("Day", selectedDate, unit: .day), yStart: .value("Floor", 0), yEnd: .value("Top", 100))
+                        .foregroundStyle(Poster.onCobalt.opacity(0.18))
                 }
+                ForEach(Array(zip(points, series.dates)), id: \.0.id) { point, date in
+                    // Each bar shows the day's saved call, which an override
+                    // can set apart from its score.
+                    BarMark(x: .value("Day", date, unit: .day), y: .value("Readiness", point.readiness))
+                        .foregroundStyle(HistoryModel.barFill(point.decision))
+                        .cornerRadius(2)
+                }
+                // A dark underlay keeps the dashed average visible over cream bars.
                 RuleMark(y: .value("Average", series.average))
-                    .foregroundStyle(Palette.textTertiary)
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 4]))
+                    .foregroundStyle(Poster.onTomato)
+                    .lineStyle(StrokeStyle(lineWidth: 4))
+                RuleMark(y: .value("Average", series.average))
+                    .foregroundStyle(Poster.onCobalt)
+                    .lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 4]))
+                if let selectedDate {
+                    // A cream-ringed tomato dot on the selected bar.
+                    PointMark(x: .value("Day", selectedDate, unit: .day), y: .value("Readiness", selected.readiness))
+                        .symbol {
+                            Circle().fill(Poster.tomato)
+                                .overlay(Circle().strokeBorder(Poster.onCobalt, lineWidth: 2.5))
+                                .frame(width: 14, height: 14)
+                        }
+                }
             }
             .chartYScale(domain: 0 ... 100)
-            .chartYAxis(.hidden)
+            .chartYAxis {
+                // The push and recover cutoffs, labelled outside the bars.
+                AxisMarks(position: .trailing, values: [50, 75]) { value in
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 1))
+                        .foregroundStyle(Poster.onCobalt.opacity(0.5))
+                    AxisValueLabel {
+                        if let floor = value.as(Int.self) {
+                            Text("\(floor)")
+                                .font(PosterFont.text(9, .extraBold, relativeTo: .caption2))
+                                .foregroundStyle(Poster.onCobalt)
+                        }
+                    }
+                }
+            }
             .chartXAxis {
                 AxisMarks(values: .automatic(desiredCount: 4)) { _ in
                     AxisValueLabel(format: .dateTime.month(.abbreviated).day())
-                        .foregroundStyle(Palette.textTertiary)
+                        .font(PosterFont.text(10, .bold, relativeTo: .caption2))
+                        .foregroundStyle(Poster.onCobalt)
                 }
             }
             .chartLegend(.hidden)
-            .frame(height: 160)
+            .frame(height: 170)
             .chartOverlay { proxy in
                 GeometryReader { geo in
                     HistoryScrubSurface(
@@ -243,19 +273,20 @@ struct TrendsView: View {
                 selectedPointID = HistoryModel.step(from: selected.id, by: step, in: points)
             }
             .accessibilityAction(named: "Open day summary") { open(selected) }
+            .posterBlock()
 
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("Average \(Int(series.average.rounded()))")
-                    .font(.footnote.weight(.semibold))
+                    .font(PosterFont.ui(.footnote, .bold))
                     .foregroundStyle(Palette.textPrimary)
                 Text("· \(HistoryModel.signed(series.deltaVsStart)) pts first to last day")
-                    .font(.footnote)
+                    .font(PosterFont.ui(.footnote))
                     .foregroundStyle(Palette.textSecondary)
             }
             .monospacedDigit()
-            Text("Drag to compare days. Tap a day for its summary.")
-                .font(.footnote)
-                .foregroundStyle(Palette.textTertiary)
+            Text("Bars show each day's call: solid Push, faded Maintain, dark Recover. The ringed dot marks the selected day. Drag to compare days; tap one for its summary. Dashed line: average; solid lines: the 75 push and 50 recover cutoffs.")
+                .font(PosterFont.ui(.footnote))
+                .foregroundStyle(Palette.textSecondary)
         }
     }
 
@@ -284,11 +315,11 @@ struct TrendsView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     if let top = changes.first, let line = HistoryModel.driverLine(top) {
                         Text(line)
-                            .font(.subheadline.weight(.semibold))
+                            .font(PosterFont.ui(.subheadline, .bold))
                             .foregroundStyle(Palette.textPrimary)
                     }
                     Text(HistoryModel.deltaExplanation(hit.readiness - prior.readiness))
-                        .font(.subheadline)
+                        .font(PosterFont.ui(.subheadline))
                         .foregroundStyle(Palette.textSecondary)
                 }
                 .fixedSize(horizontal: false, vertical: true)
@@ -298,11 +329,11 @@ struct TrendsView: View {
                     Hairline()
                     HStack(spacing: 10) {
                         Image(systemName: change.pillar.systemImage)
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(change.pillar.color)
+                            .font(PosterFont.ui(.footnote, .bold))
+                            .foregroundStyle(Poster.ink)
                             .frame(width: 20)
                         Text(change.pillar.title)
-                            .font(.subheadline)
+                            .font(PosterFont.ui(.subheadline))
                             .foregroundStyle(Palette.textSecondary)
                         Spacer(minLength: 8)
                         changeBadge(change.delta)
@@ -322,13 +353,13 @@ struct TrendsView: View {
     /// Arrow and signed points; colour never carries the change alone.
     private func changeBadge(_ delta: Double) -> some View {
         let n = Int(delta.rounded())
-        let color = n > 0 ? Palette.success : (n < 0 ? Palette.warn : Palette.textTertiary)
+        let color = n > 0 ? Palette.success : (n < 0 ? Palette.warn : Palette.textSecondary)
         return HStack(spacing: 3) {
             if n != 0 {
                 Image(systemName: n > 0 ? "arrowtriangle.up.fill" : "arrowtriangle.down.fill")
-                    .font(.caption2.weight(.bold))
+                    .font(PosterFont.ui(.caption2, .extraBold))
             }
-            Text(HistoryModel.signed(delta)).font(.footnote.weight(.semibold)).monospacedDigit()
+            Text(HistoryModel.signed(delta)).font(PosterFont.ui(.footnote, .bold)).monospacedDigit()
         }
         .foregroundStyle(color)
     }
@@ -348,8 +379,8 @@ struct TrendsView: View {
                     }
                     if let selectedDate {
                         RuleMark(x: .value("Date", selectedDate))
-                            .foregroundStyle(Palette.textTertiary.opacity(0.6))
-                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                            .foregroundStyle(Poster.ink)
+                            .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                     }
                 }
                 .chartForegroundStyleScale(domain: Pillar.allCases.map(\.title),
@@ -359,7 +390,8 @@ struct TrendsView: View {
                 .chartXAxis {
                     AxisMarks(values: .automatic(desiredCount: 4)) { _ in
                         AxisValueLabel(format: .dateTime.month(.abbreviated).day())
-                            .foregroundStyle(Palette.textTertiary)
+                            .font(PosterFont.text(10, .bold, relativeTo: .caption2))
+                            .foregroundStyle(Palette.textSecondary)
                     }
                 }
                 .chartLegend(.hidden)
@@ -381,10 +413,8 @@ struct TrendsView: View {
                 HStack(spacing: 16) {
                     ForEach(Pillar.allCases) { pillar in
                         HStack(spacing: 6) {
-                            Circle().fill(pillar.color).frame(width: 7, height: 7)
-                            Text(pillar.title)
-                                .font(.footnote)
-                                .foregroundStyle(Palette.textSecondary)
+                            Capsule().fill(pillar.color).frame(width: 16, height: 3)
+                            PosterLabel(pillar.title, color: Poster.inkSoft)
                         }
                     }
                 }
@@ -392,7 +422,7 @@ struct TrendsView: View {
 
                 let weakest = HistoryModel.weakest(selected)
                 Text("\(StatusLineModel.formattedDay(selected.date)): \(weakest.pillar.title) was weakest (\(Int(weakest.score.rounded()))/100).")
-                    .font(.footnote)
+                    .font(PosterFont.ui(.footnote))
                     .foregroundStyle(Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -403,7 +433,7 @@ struct TrendsView: View {
         LineMark(x: .value("Date", date), y: .value("Score", value), series: .value("Pillar", pillar.title))
             .foregroundStyle(by: .value("Pillar", pillar.title))
             .interpolationMethod(ChartStyle.smooth)
-            .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
+            .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
     }
 
     // MARK: Latest drivers
@@ -428,14 +458,14 @@ struct TrendsView: View {
         return Button { tabs.go(to: tab) } label: {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: pillar.systemImage)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(pillar.color)
+                    .font(PosterFont.ui(.subheadline, .bold))
+                    .foregroundStyle(Poster.ink)
                     .frame(width: 22)
                     .padding(.top, 2)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(pillar.title)
-                            .font(.subheadline)
+                            .font(PosterFont.ui(.subheadline))
                             .foregroundStyle(Palette.textSecondary)
                         Spacer(minLength: 8)
                         Text("\(Int(score.score.rounded()))")
@@ -443,21 +473,21 @@ struct TrendsView: View {
                             .foregroundStyle(ScoreBand(score: score.score).numeralColor)
                     }
                     Text(driver?.text ?? "No data yet")
-                        .font(.body.weight(.semibold))
+                        .font(PosterFont.ui(.body, .bold))
                         .foregroundStyle(Palette.textPrimary)
                     if let detail = driver?.detail {
                         Text(detail)
-                            .font(.subheadline)
+                            .font(PosterFont.ui(.subheadline))
                             .foregroundStyle(Palette.textSecondary)
                     }
                     Text(HistoryModel.meaning(pillar))
-                        .font(.footnote)
-                        .foregroundStyle(Palette.textTertiary)
+                        .font(PosterFont.ui(.footnote))
+                        .foregroundStyle(Palette.textSecondary)
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Palette.textTertiary)
+                    .font(PosterFont.ui(.footnote, .bold))
+                    .foregroundStyle(Palette.textSecondary)
                     .padding(.top, 4)
             }
             .padding(.vertical, Space.row)
@@ -485,8 +515,7 @@ struct TrendsView: View {
                     Button(showsAllDays ? "Show fewer days" : "Show all \(newestFirst.count) days") {
                         showsAllDays.toggle()
                     }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Palette.accent)
+                    .buttonStyle(PosterLinkStyle())
                     .frame(maxWidth: .infinity, minHeight: Space.target, alignment: .leading)
                 }
             }
@@ -500,24 +529,22 @@ struct TrendsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 8) {
                         Text(day.dayText)
-                            .font(.subheadline.weight(.semibold))
+                            .font(PosterFont.ui(.subheadline, .bold))
                             .foregroundStyle(Palette.textPrimary)
-                        Text(point.decision.title)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(day.verdictBand.color)
+                        PosterTag(text: point.decision.title, alarm: day.verdictBand == .low)
                     }
                     Text(day.pillarsShort + (point.calibrating ? " · Calibrating" : ""))
-                        .font(.footnote.monospacedDigit())
+                        .font(PosterFont.ui(.footnote).monospacedDigit())
                         .foregroundStyle(Palette.textSecondary)
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
                 Text("\(Int(point.readiness.rounded()))")
                     .font(Typeface.value)
-                    .foregroundStyle(Palette.textPrimary)
+                    .foregroundStyle(ScoreBand(score: point.readiness).numeralColor)
                 Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Palette.textTertiary)
+                    .font(PosterFont.ui(.footnote, .bold))
+                    .foregroundStyle(Palette.textSecondary)
             }
             .padding(.vertical, 10)
             .frame(minHeight: Space.target)
@@ -531,8 +558,8 @@ struct TrendsView: View {
     }
 }
 
-/// The 7/30/90-day range control. Looks like the shared segmented control,
-/// but each option is its own 44pt button with a spoken day count and the
+/// The 7/30/90-day range control: Poster chips, the selected one filled.
+/// Each option is its own 44pt button with a spoken day count and the
 /// selected trait, so VoiceOver hears three distinct choices.
 private struct HistoryRangePicker: View {
     let labels: [String]
@@ -540,25 +567,17 @@ private struct HistoryRangePicker: View {
     @Binding var selection: Int
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 6) {
             ForEach(labels.indices, id: \.self) { index in
                 let isSelected = selection == index
                 Button { selection = index } label: {
-                    Text(labels[index])
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(isSelected ? Palette.textPrimary : Palette.textSecondary)
-                        .frame(maxWidth: .infinity, minHeight: Space.target)
-                        .background(isSelected ? Palette.surfaceHi : .clear,
-                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .contentShape(Rectangle())
+                    Text(labels[index]).monospacedDigit()
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PosterChipStyle(selected: isSelected, horizontalPadding: 12))
                 .accessibilityLabel(HistoryModel.rangeLabel(days: days[index]))
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
-        .padding(4)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .accessibilityElement(children: .contain)
     }
 }
@@ -681,6 +700,17 @@ enum HistoryModel {
         let pillar: Pillar
         let delta: Double
         let score: Double
+    }
+
+    /// Bar fill for a day's saved call on the cobalt chart. Each clears 3:1
+    /// against cobalt (cream ~6.5, 65% cream ~3.1, ink ~3.2); tomato stays
+    /// for the selected-day marker, since it reaches only ~1.8.
+    static func barFill(_ decision: Decision) -> Color {
+        switch decision {
+        case .push: return Poster.onCobalt
+        case .maintain: return Poster.onCobalt.opacity(0.65)
+        case .recover: return Poster.onTomato
+        }
     }
 
     static let decisionGuide =

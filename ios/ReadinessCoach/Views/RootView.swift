@@ -156,51 +156,11 @@ enum ChartDate {
 // MARK: - Shared UI
 
 extension Decision {
-    var tint: Color { Palette.decisionColor(self) }
-
-    var systemImage: String {
-        switch self {
-        case .push: return "bolt.fill"
-        case .maintain: return "equal.circle.fill"
-        case .recover: return "moon.zzz.fill"
-        }
-    }
-
     var meaning: String {
         switch self {
         case .push: return "You're recovered — a hard session is on the table."
         case .maintain: return "Train, but keep intensity moderate; no maximal efforts."
         case .recover: return "Back off today — rest or light movement only."
         }
-    }
-}
-
-/// The locked-decision chip shown wherever the user needs to see the constraint,
-/// including Ask Coach.
-struct DecisionChip: View {
-    let decision: Decision
-
-    var body: some View {
-        Label(decision.title, systemImage: decision.systemImage)
-            .font(.subheadline.weight(.semibold))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(decision.tint.opacity(0.18), in: Capsule())
-            .foregroundStyle(decision.tint)
-            .accessibilityLabel("Locked decision: \(decision.title)")
-    }
-}
-
-struct SectionCard<Content: View>: View {
-    let title: String
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Eyebrow(text: title)
-            content
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
     }
 }

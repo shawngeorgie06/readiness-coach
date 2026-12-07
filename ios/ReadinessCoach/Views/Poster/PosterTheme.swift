@@ -11,6 +11,11 @@ enum Poster {
     static let onTomato = Color(hex: 0x101014)
     static let cobalt = Color(hex: 0x2E4BFF)
     static let tomato = Color(hex: 0xFF4D2E)
+    /// Tomato for text and thin marks on paper: darker in light mode so small
+    /// type keeps 4.5:1 against cream.
+    static let tomatoText = Color.adaptive(light: 0xC23A1F, dark: 0xFF4D2E)
+    /// Cobalt for text and links on paper: lighter in dark mode for the same reason.
+    static let cobaltText = Color.adaptive(light: 0x2E4BFF, dark: 0x9CA9FF)
     /// Captions and supporting copy on paper.
     static let inkSoft = Color.adaptive(light: 0x4A4A52, dark: 0xC9C3BB)
     /// Inactive tab labels.
@@ -47,6 +52,29 @@ enum PosterFont {
 
     /// The small uppercase label above sections (`.lab` in the mockups).
     static let label = text(11, .extraBold, relativeTo: .caption)
+
+    /// Archivo at the size of a system text style, scaling with it. For running
+    /// copy and controls that used the system styles before the Poster redesign.
+    static func ui(_ style: Font.TextStyle, _ weight: Weight = .medium) -> Font {
+        text(size(of: style), weight, relativeTo: style)
+    }
+
+    private static func size(of style: Font.TextStyle) -> CGFloat {
+        switch style {
+        case .largeTitle: return 34
+        case .title: return 28
+        case .title2: return 22
+        case .title3: return 20
+        case .headline: return 17
+        case .body: return 16
+        case .callout: return 15
+        case .subheadline: return 14
+        case .footnote: return 13
+        case .caption: return 12
+        case .caption2: return 11
+        @unknown default: return 16
+        }
+    }
 }
 
 // MARK: - Ink tones
@@ -153,6 +181,11 @@ private struct PosterHeadlineLines: View, Animatable {
     let highlight: Int
     let size: CGFloat
     var progress: Double
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// One line per word group, shrinking to fit; at accessibility sizes the
+    /// lines wrap instead so the type keeps growing.
+    private var lineLimit: Int? { typeSize.isAccessibilitySize ? nil : 1 }
 
     var animatableData: Double {
         get { progress }
@@ -199,16 +232,18 @@ private struct PosterHeadlineLines: View, Animatable {
         Text(text.uppercased())
             .font(PosterFont.display(size, relativeTo: .largeTitle))
             .foregroundStyle(color)
-            .lineLimit(1)
+            .lineLimit(lineLimit)
             .minimumScaleFactor(0.5)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func line(_ text: String) -> some View {
         Text(text.uppercased())
             .font(PosterFont.display(size, relativeTo: .largeTitle))
             .foregroundStyle(Poster.ink)
-            .lineLimit(1)
+            .lineLimit(lineLimit)
             .minimumScaleFactor(0.5)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, -size * 0.04)
     }
 }
@@ -305,7 +340,7 @@ private struct PosterButtonBody: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, minHeight: 54)
-            .background(isEnabled ? Poster.tomato : Palette.surfaceHi, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(isEnabled ? Poster.tomato : Poster.paper, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(isEnabled ? Poster.ink : Poster.inkMuted, lineWidth: Poster.border))
             .opacity(pressed && reduceMotion ? 0.8 : 1)
             .background(
@@ -355,6 +390,75 @@ struct PosterSplitRow<Leading: View, Trailing: View>: View {
     }
 }
 
+/// The round outlined close button in sheet headers.
+struct PosterCloseButton: View {
+    let label: String
+    let action: () -> Void
+
+    init(_ label: String = "Close", action: @escaping () -> Void) {
+        self.label = label
+        self.action = action
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark")
+                .font(PosterFont.ui(.subheadline, .black))
+                .foregroundStyle(Poster.ink)
+                .frame(width: 36, height: 36)
+                .overlay(Circle().strokeBorder(Poster.ink, lineWidth: Poster.rule))
+                .frame(minWidth: Space.target, minHeight: Space.target)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+/// A secondary action: paper with an ink outline and no shadow.
+struct PosterOutlineButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(PosterFont.text(16, .extraBold, relativeTo: .headline))
+            .foregroundStyle(isEnabled ? Poster.ink : Poster.inkMuted)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background(configuration.isPressed ? Poster.ink.opacity(0.08) : Poster.paper,
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(isEnabled ? Poster.ink : Poster.inkMuted, lineWidth: Poster.border))
+            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+/// A suggestion or filter chip: Archivo on paper in a 2pt ink capsule; `selected` fills it ink.
+struct PosterChipStyle: ButtonStyle {
+    var selected = false
+    var horizontalPadding: CGFloat = 14
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(PosterFont.ui(.subheadline, .bold))
+            .foregroundStyle(selected ? Poster.paper : Poster.ink)
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, horizontalPadding)
+            .padding(.vertical, 9)
+            .frame(minHeight: Space.target)
+            .background(selected ? Poster.ink : (configuration.isPressed ? Poster.ink.opacity(0.08) : Poster.paper), in: shape)
+            .overlay(shape.strokeBorder(Poster.ink, lineWidth: Poster.rule))
+            .contentShape(shape)
+    }
+
+    /// Rounded rather than a capsule so wrapped lines at large text sizes keep clear of the ends.
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 22, style: .continuous)
+    }
+}
+
 /// A full-width rule in ink.
 struct PosterRule: View {
     var weight = Poster.rule
@@ -372,6 +476,12 @@ extension View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Poster.paper, in: RoundedRectangle(cornerRadius: Poster.radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Poster.radius, style: .continuous).strokeBorder(Poster.ink, lineWidth: Poster.border))
+    }
+
+    /// A text input's box: paper inside a heavy ink outline.
+    func posterField(radius: CGFloat = Poster.radius) -> some View {
+        background(Poster.paper, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Poster.ink, lineWidth: Poster.border))
     }
 
     /// The cobalt chart block (`.blk`).

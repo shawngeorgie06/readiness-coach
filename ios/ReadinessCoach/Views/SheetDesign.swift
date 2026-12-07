@@ -6,7 +6,7 @@ enum SheetTone {
 
     var color: Color {
         switch self {
-        case .neutral: return Palette.accent
+        case .neutral: return Poster.ink
         case .recovery: return Palette.recovery
         case .sleep: return Palette.sleep
         case .load: return Palette.load
@@ -61,69 +61,43 @@ private struct SheetHeading: View {
     let tone: SheetTone
     let close: () -> Void
 
-    @ScaledMetric(relativeTo: .largeTitle) private var iconSize: CGFloat = 34
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack(alignment: .top) {
-                Image(systemName: systemImage)
-                    .font(.system(size: iconSize, weight: .medium))
-                    .foregroundStyle(tone.color)
-                    .frame(minHeight: Space.target, alignment: .leading)
-                    .accessibilityHidden(true)
-                Spacer(minLength: 16)
-                Button(action: close) {
-                    Image(systemName: "xmark")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Palette.textSecondary)
-                        .frame(minWidth: Space.target, minHeight: Space.target)
-                        .background(Palette.surfaceHi, in: Circle())
-                        .contentShape(Rectangle())
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .center) {
+                HStack(spacing: 6) {
+                    Image(systemName: systemImage)
+                        .font(PosterFont.ui(.caption, .black))
+                        .foregroundStyle(tone.color)
+                        .accessibilityHidden(true)
+                    PosterLabel(context)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close \(title)")
-                .keyboardShortcut(.cancelAction)
+                Spacer(minLength: 16)
+                PosterCloseButton("Close \(title)", action: close)
+                    .keyboardShortcut(.cancelAction)
             }
-            VStack(alignment: .leading, spacing: 8) {
-                Text(context)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(Palette.textSecondary)
-                Text(title)
-                    .font(PosterFont.display(34, relativeTo: .largeTitle))
-                    .foregroundStyle(Palette.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            Hairline()
+            Text(title)
+                .textCase(.uppercase)
+                .font(PosterFont.display(30, relativeTo: .largeTitle))
+                .foregroundStyle(Poster.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            PosterRule(weight: Poster.border)
         }
     }
 }
 
 enum SheetActionKind { case primary, secondary, destructive }
 
+/// Primary and destructive actions take the tomato main button with its shadow;
+/// secondary actions are outlined.
 struct SheetActionStyle: ButtonStyle {
     var kind: SheetActionKind = .primary
-    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.body.weight(.semibold))
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity, minHeight: Space.target)
-            .foregroundStyle(kind == .secondary ? Palette.textPrimary : Palette.canvas)
-            .background(fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .opacity(isEnabled ? (configuration.isPressed ? 0.75 : 1) : 0.45)
-            .contentShape(Rectangle())
-    }
-
-    private var fill: Color {
-        switch kind {
-        case .primary: return Palette.accent
-        case .secondary: return Palette.surfaceHi
-        case .destructive: return Palette.danger
+        if kind == .secondary {
+            PosterOutlineButtonStyle().makeBody(configuration: configuration)
+        } else {
+            PosterButtonStyle().makeBody(configuration: configuration)
         }
     }
 }
@@ -144,8 +118,8 @@ struct MessageSheet: View {
     var body: some View {
         SheetScaffold(title: title, context: context, systemImage: systemImage, tone: tone) {
             Text(message)
-                .font(.body)
-                .foregroundStyle(Palette.textSecondary)
+                .font(PosterFont.ui(.body))
+                .foregroundStyle(Poster.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             Button(actionTitle) { dismiss() }
@@ -188,7 +162,7 @@ struct ConfirmationSheet: View {
     var body: some View {
         SheetScaffold(title: title, context: "Data & privacy", systemImage: systemImage, tone: .danger, onClose: cancel) {
             Text(message)
-                .font(.body)
+                .font(PosterFont.ui(.body))
                 .foregroundStyle(Palette.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 12) {

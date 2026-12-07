@@ -1,20 +1,19 @@
 import SwiftUI
 
-/// A 1px rule in the hairline colour, at the screen's real pixel size.
+/// The 2pt ink rule between sections and list rows.
 struct Hairline: View {
-    @Environment(\.displayScale) private var displayScale
     @Environment(\.inkTones) private var tones
 
     var body: some View {
         Rectangle()
             .fill(tones.rule)
-            .frame(height: 1 / max(displayScale, 1))
+            .frame(height: Poster.rule)
             .accessibilityHidden(true)
     }
 }
 
-/// An open section: a hairline above, a sentence-case title with an optional
-/// control at its right, then content straight on the canvas. Never a box.
+/// An open section: a heavy ink rule above, an uppercase label with an optional
+/// control at its right, then content straight on the paper. Never a box.
 struct OpenSection<Trailing: View, Content: View>: View {
     let title: String
     var showsRule = true
@@ -23,11 +22,9 @@ struct OpenSection<Trailing: View, Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if showsRule { Hairline() }
+            if showsRule { PosterRule(weight: Poster.border) }
             HStack(alignment: .center, spacing: 12) {
-                Text(title)
-                    .font(Typeface.sectionTitle)
-                    .foregroundStyle(Palette.textPrimary)
+                PosterLabel(title)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 trailing()
@@ -66,22 +63,20 @@ struct InlineNotice: View {
             Hairline()
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Image(systemName: systemImage)
-                    .font(.footnote.weight(.semibold))
+                    .font(PosterFont.ui(.footnote, .bold))
                     .foregroundStyle(color ?? tones.warn)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
-                        .font(.subheadline.weight(.semibold))
+                        .font(PosterFont.ui(.subheadline, .bold))
                         .foregroundStyle(tones.primary)
                     Text(copy.text)
-                        .font(.footnote)
+                        .font(PosterFont.ui(.footnote))
                         .foregroundStyle(tones.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if let actionTitle, let action {
                         Button(actionTitle, action: action)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(tones.accent)
-                            .frame(minHeight: Space.target)
+                            .buttonStyle(PosterLinkStyle())
                     }
                     if let detail = copy.detail {
                         Button {
@@ -92,7 +87,7 @@ struct InlineNotice: View {
                                 Image(systemName: showsDetail ? "chevron.up" : "chevron.down")
                                     .accessibilityHidden(true)
                             }
-                            .font(.footnote)
+                            .font(PosterFont.ui(.footnote))
                             .foregroundStyle(tones.tertiary)
                             .frame(minHeight: Space.target)
                             .contentShape(Rectangle())

@@ -47,21 +47,10 @@ struct CoachFocusHeader: View {
 
     private var topRow: some View {
         HStack(alignment: .center) {
-            Text(model.title)
-                .font(Typeface.sectionTitle)
-                .foregroundStyle(Palette.textSecondary)
+            PosterLabel(model.title)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 16)
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(Palette.textSecondary)
-                    .frame(minWidth: Space.target, minHeight: Space.target)
-                    .background(Palette.surfaceHi, in: Circle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Close")
+            PosterCloseButton(action: onClose)
         }
     }
 
@@ -80,12 +69,14 @@ struct CoachFocusHeader: View {
             if isReadiness {
                 Text(decision.title.uppercased())
                     .font(Typeface.verdict)
-                    .tracking(Typeface.verdictTracking)
-                    .foregroundStyle(decision.band.color)
+                    .foregroundStyle(decision.band == .low ? Poster.onTomato : Poster.ink)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(decision.band == .low ? Poster.tomato : .clear)
+                    .overlay(Rectangle().strokeBorder(Poster.ink, lineWidth: Poster.border))
+                    .rotationEffect(.degrees(-2))
             } else if let weight = model.weightLabel {
-                Text(weight)
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.textSecondary)
+                PosterLabel(weight, color: Poster.inkSoft)
             }
         }
         .accessibilityElement(children: .ignore)
@@ -98,38 +89,40 @@ struct CoachFocusHeader: View {
         return "\(model.title) \(model.score)\(weight)"
     }
 
+    /// The three pillars in one outlined strip, split by ink rules.
     private var pillarRow: some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
         return layout {
-            ForEach(model.pillarScores, id: \.0) { pillar, score in
-                HStack(spacing: 8) {
-                    Image(systemName: pillar.systemImage)
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(pillar.color)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("\(score)")
-                            .font(Typeface.value)
-                            .foregroundStyle(ScoreBand(score: Double(score)).numeralColor)
-                        Text(pillar.title)
-                            .font(.footnote)
-                            .foregroundStyle(Palette.textSecondary)
-                    }
+            ForEach(Array(model.pillarScores.enumerated()), id: \.element.0) { index, entry in
+                let (pillar, score) = entry
+                if index > 0 {
+                    if stacked { PosterRule() } else { Rectangle().fill(Poster.ink).frame(width: Poster.rule) }
                 }
+                VStack(alignment: .leading, spacing: 2) {
+                    PosterLabel(pillar.title, color: Poster.inkSoft)
+                    Text("\(score)")
+                        .font(Typeface.value)
+                        .foregroundStyle(ScoreBand(score: Double(score)).numeralColor)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(pillar.title) \(score)")
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .posterField()
     }
 
     private var drivers: some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(model.fallbackDrivers, id: \.self) { text in
                 Text(text)
-                    .font(.subheadline)
+                    .font(PosterFont.ui(.subheadline))
                     .foregroundStyle(Palette.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -137,20 +130,10 @@ struct CoachFocusHeader: View {
     }
 
     private var historyButton: some View {
-        Button(action: onShowHistory) {
-            HStack(spacing: 4) {
-                Text("See history")
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.bold))
-                    .accessibilityHidden(true)
-            }
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Palette.accent)
-            .frame(minHeight: Space.target)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("Opens readiness history")
+        Button("History →", action: onShowHistory)
+            .buttonStyle(PosterLinkStyle())
+            .accessibilityLabel("History")
+            .accessibilityHint("Opens readiness history")
     }
 
     private func revealScore() {
@@ -178,8 +161,9 @@ struct CoachFactorBar: View {
 
     private var comparison: MetricComparison { factor.comparison }
     private var metric: VitalMetric { factor.metric }
+    /// Ink for today, tomato when it reads worse than normal.
     private var fillColor: Color {
-        comparison.tone == .neutral ? Palette.textSecondary : comparison.tone.color
+        comparison.tone == .bad ? Poster.tomato : Poster.ink
     }
 
     var body: some View {
@@ -203,9 +187,7 @@ struct CoachFactorBar: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
         return layout {
-            Text(metric.title)
-                .font(.subheadline)
-                .foregroundStyle(Palette.textSecondary)
+            PosterLabel(metric.title)
             if typeSize.isAccessibilitySize == false { Spacer(minLength: 8) }
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(comparison.todayText)
@@ -213,7 +195,7 @@ struct CoachFactorBar: View {
                     .foregroundStyle(Palette.textPrimary)
                 if let unit = metric.unit {
                     Text(unit)
-                        .font(.footnote)
+                        .font(PosterFont.ui(.footnote))
                         .foregroundStyle(Palette.textSecondary)
                 }
             }
@@ -231,21 +213,21 @@ struct CoachFactorBar: View {
             let width = geo.size.width
             let fill = min(max((comparison.today ?? 0) / scaleMax, 0), 1)
             ZStack(alignment: .leading) {
-                Capsule().fill(Palette.track)
-                Capsule()
+                Rectangle()
                     .fill(fillColor)
                     .frame(width: max(width * fill * ((revealed || reduceMotion) ? 1 : 0), 0))
+                Rectangle().strokeBorder(Poster.ink, lineWidth: Poster.rule)
                 if let normal = comparison.normal {
-                    Capsule()
-                        .fill(Palette.textPrimary.opacity(0.85))
-                        .frame(width: 2, height: 14)
-                        .offset(x: min(max(width * normal / scaleMax - 1, 0), width - 2))
+                    Rectangle()
+                        .fill(Poster.ink)
+                        .frame(width: 3, height: 22)
+                        .offset(x: min(max(width * normal / scaleMax - 1.5, 0), width - 3))
                 }
             }
-            .frame(height: 6)
+            .frame(height: 12)
             .frame(maxHeight: .infinity, alignment: .center)
         }
-        .frame(height: 14)
+        .frame(height: 22)
         .opacity(reduceMotion ? (revealed ? 1 : 0) : 1)
         .animation(reduceMotion ? .easeIn(duration: 0.25) : nil, value: revealed)
         .accessibilityHidden(true)
@@ -255,10 +237,10 @@ struct CoachFactorBar: View {
         guard let normalText = comparison.normalCaption else { return nil }
         var line = Text(normalText).foregroundStyle(Palette.textSecondary)
         if let delta = comparison.deltaText {
-            line = line + Text("  ·  ").foregroundStyle(Palette.textTertiary)
+            line = line + Text("  ·  ").foregroundStyle(Palette.textSecondary)
                 + Text(delta).foregroundStyle(comparison.tone.color == Palette.textTertiary ? Palette.textSecondary : comparison.tone.color)
         }
-        return line.font(.footnote.weight(.medium))
+        return line.font(PosterFont.ui(.footnote))
     }
 }
 
@@ -307,12 +289,10 @@ struct CoachTrend: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Last 7 days · \(metric.title)")
-                .font(.footnote)
-                .foregroundStyle(Palette.textTertiary)
+            PosterLabel("Last 7 days · \(metric.title)", color: Poster.inkSoft)
             TrendLine(values: values)
                 .trim(from: 0, to: reduceMotion ? 1 : drawn)
-                .stroke(Palette.textSecondary, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+                .stroke(Poster.ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                 .overlay { latestDot }
                 .frame(height: 40)
                 .opacity(reduceMotion ? Double(drawn) : 1)
@@ -334,8 +314,9 @@ struct CoachTrend: View {
             if values.last.flatMap({ $0 }) != nil,
                let point = TrendLine.runs(values, in: CGRect(origin: .zero, size: geo.size)).last?.last {
                 Circle()
-                    .fill(Palette.textPrimary)
-                    .frame(width: 8, height: 8)
+                    .fill(Poster.tomato)
+                    .overlay(Circle().strokeBorder(Poster.ink, lineWidth: 2))
+                    .frame(width: 11, height: 11)
                     .position(point)
                     .opacity(drawn >= 1 ? 1 : 0)
             }
