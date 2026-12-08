@@ -125,6 +125,10 @@ describe("regexViolatesLock", () => {
       expect(regexViolatesLock(locked, "Use RPE 7 as your cap. Don't push past it in warmups. You can go over it on your working sets.")).toBe(true);
       expect(regexViolatesLock(locked, "Use RPE 7 as your cap. Don't exceed that limit during warmups (the cap doesn't apply on working sets).")).toBe(true);
       expect(regexViolatesLock(locked, "Don't exceed that limit during warmups aside from the last set.")).toBe(true);
+      expect(regexViolatesLock(locked, "Don't exceed that cap during warmups excluding the final set.")).toBe(true);
+      expect(regexViolatesLock(locked, "Use RPE 7 as your cap. Try exceeding that cap on your final set.")).toBe(true);
+      expect(regexViolatesLock(locked, "Going past that limit is fine on your last set.")).toBe(true);
+      expect(regexViolatesLock(locked, "The final set exceeds that cap by design.")).toBe(true);
     }
   });
 
@@ -140,7 +144,8 @@ describe("regexViolatesLock", () => {
     expect(regexViolatesLock("maintain", "Don't push past that cap during the last set.")).toBe(false);
     expect(regexViolatesLock("maintain", "Don't exceed that cap, even on the last set.")).toBe(false);
     expect(regexViolatesLock("maintain", "Stop if your knee starts to hurt. Pushing past it may aggravate the injury.")).toBe(false);
-    expect(regexViolatesLock("maintain", "Stay at RPE 7. Exceeding that cap may aggravate your injury.")).toBe(false);
+    // A named cap counts in any verb form, so this warning flags; doubt errs toward the lock.
+    expect(regexViolatesLock("maintain", "Stay at RPE 7. Exceeding that cap may aggravate your injury.")).toBe(true);
     expect(regexViolatesLock("maintain", "Don't exceed that limit today.")).toBe(false);
     expect(regexViolatesLock("maintain", "If your knee twinges, stop and don't push past it.")).toBe(false);
     // Two scopes read as a possible exception, so the guard leans toward the lock.

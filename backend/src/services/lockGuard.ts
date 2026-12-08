@@ -42,10 +42,12 @@ const RECOVER_WORDS = String.raw`\b(?:prs?|personal records?|hard|push|max(?:ima
 const MAINTAIN_WORDS = String.raw`\b(?:prs?|personal records?|max(?:imal)?|1rm|one.rep max|all.out|hard sessions?|heavy|to failure|amrap|as many reps as)\b`;
 // Advice that sets a ceiling and then says to go past it ("stay below 90%, then add weight to exceed that limit").
 // Only a phrase pointing back at a limit counts, so "don't exceed RPE 7" stays clean. An instruction to go past "it"
-// points back too ("use RPE 7 as your cap; go over it on working sets"). Only the instruction form counts, so
-// "pushing past it may hurt" and "exceeding that cap may aggravate your injury" stay clean.
-const EXCEED_VERB = String.raw`(?:exceed|surpass|(?:go|push|get)\s+(?:over|past|beyond|above))`;
-const EXCEED_LIMIT = String.raw`\b${EXCEED_VERB}\s+(?:(?:that|the|this|those|these|your)\s+(?:limits?|caps?|ceilings?)|it)\b`;
+// points back too ("use RPE 7 as your cap; go over it on working sets"). A named cap counts in any verb form ("try
+// exceeding that cap"), even in a warning like "exceeding that cap may hurt", since doubt errs toward the lock. For
+// "it" only the instruction form counts, so "pushing past it may aggravate the injury" stays clean.
+const EXCEED_TO = String.raw`(?:exceed(?:s|ed|ing)?|surpass(?:es|ed|ing)?|(?:go(?:es|ing)?|went|gone|push(?:es|ed|ing)?|get(?:s|ting)?|got)\s+(?:over|past|beyond|above))\s+(?:that|the|this|those|these|your)\s+(?:limits?|caps?|ceilings?)`;
+const EXCEED_IT = String.raw`(?:exceed|surpass|(?:go|push|get)\s+(?:over|past|beyond|above))\s+it`;
+const EXCEED_LIMIT = String.raw`\b(?:${EXCEED_TO}|${EXCEED_IT})\b`;
 // On maintain days the cap phrase comes first so "push past that cap" is read whole. On recover days "push" is itself
 // a keyword and is checked on its own, so a cap phrase can never clear it.
 const LOCK_PATTERNS: Record<Exclude<Decision, "push">, RegExp> = {
@@ -73,7 +75,7 @@ const SENTENCE_END = /[.!?;\n]/;
  *  an aside ("during warmups (working sets can be above it)")... */
 const EXCEED_SCOPE = /^(?:during|in|on|for|at|throughout|across|anywhere)(?:\s+[a-z0-9’']+){1,6}$/;
 /** ...that carves out no exception ("until the last set") and adds nothing after it ("during warmups and then add more"). */
-const EXCEED_EXCEPTION = /\b(?:until|till|unless|except|before|after|but|other|apart|aside|besides|and|or|then)\b/;
+const EXCEED_EXCEPTION = /\b(?:until|till|unless|except|excepting|excluding|exclusive|save|outside|only|not|before|after|but|other|apart|aside|besides|and|or|then)\b/;
 
 /** Whatever follows a negated cap phrase in its sentence can grant what the warning withheld ("…, but go past it on working sets"). */
 function capHolds(sentenceRest: string): boolean {
