@@ -43,9 +43,10 @@ const MAINTAIN_WORDS = String.raw`\b(?:prs?|personal records?|max(?:imal)?|1rm|o
 // Advice that sets a ceiling and then says to go past it ("stay below 90%, then add weight to exceed that limit").
 // Only a phrase pointing back at a limit counts, so "don't exceed RPE 7" stays clean.
 const EXCEED_LIMIT = String.raw`\b(?:exceed(?:s|ing)?|surpass(?:es|ing)?|(?:go(?:es|ing)?|push(?:es|ing)?|get(?:s|ting)?)\s+(?:over|past|beyond|above))\s+(?:that|the|this|those|these|your)\s+(?:limits?|caps?|ceilings?)\b`;
+// The cap phrase comes first so "push past that cap" matches whole, not as the keyword "push".
 const LOCK_PATTERNS: Record<Exclude<Decision, "push">, RegExp> = {
-  recover: new RegExp(`${PERCENT}|${HIGH_RPE}|${RECOVER_WORDS}|${EXCEED_LIMIT}`, "g"),
-  maintain: new RegExp(`${PERCENT}(?!${USUAL_VOLUME})|${HIGH_RPE}|${MAINTAIN_WORDS}|${EXCEED_LIMIT}`, "g"),
+  recover: new RegExp(`${EXCEED_LIMIT}|${PERCENT}|${HIGH_RPE}|${RECOVER_WORDS}`, "g"),
+  maintain: new RegExp(`${EXCEED_LIMIT}|${PERCENT}(?!${USUAL_VOLUME})|${HIGH_RPE}|${MAINTAIN_WORDS}`, "g"),
 };
 const NEGATOR = /\b(?:no|not|don[’']t|never|avoid|skip|without|instead of|rather than|below|under|less than)\b/g;
 const CLAUSE_BREAK = /[.;:!?,\n—–]|\s-\s/;
@@ -63,9 +64,10 @@ const COMPARATIVE = /^(?:below|under|less than)$/;
 const isLowCeiling = (keyword: string) => /^(?:rpe\s?8|\D?90\s?%)$/.test(keyword.trim());
 const TAIL_STOP = /\b(?:and|or|then)\b/;
 const EXCEED_PHRASE = new RegExp(`^${EXCEED_LIMIT}$`);
-/** A directly negated cap phrase may be scoped ("don't exceed that limit during the last set")... */
+/** A directly negated cap phrase may be scoped ("don't exceed that limit during the last set") when the scope ends the sentence... */
 const EXCEED_SCOPE = /^(?:during|in|on|for|at|throughout|across|anywhere)\b/;
-/** ...unless the scope carves out an exception ("don't exceed that limit until the last set"). */
+const SENTENCE_END = /[.!?;\n]/;
+/** ...and carves out no exception ("don't exceed that limit until the last set"). */
 const EXCEED_EXCEPTION = /\b(?:until|till|unless|except|before|after|but|other than|apart from|besides)\b/;
 
 /**
@@ -81,7 +83,8 @@ const EXCEED_EXCEPTION = /\b(?:until|till|unless|except|before|after|but|other t
  * - the rest of its clause, up to "and", "or" or "then", holds only other keywords or words like "work" or "today"
  *   ("don't push hard today"), so "don't go too hard on your 30-minute run" and "skip the AMRAP and PR today
  *   instead" still count. A directly negated cap phrase may also be scoped ("don't exceed that limit during the
- *   last set"), but not with an exception ("don't exceed that limit until the last set" counts).
+ *   last set") when the scope ends its sentence and carves out no exception, so "until the last set" and
+ *   "during warmups, but go past it on working sets" count.
  */
 function isNegated(locked: "recover" | "maintain", text: string, match: RegExpExecArray, keyword: RegExp): boolean {
   const clause = text.slice(0, match.index).split(CLAUSE_BREAK).pop() ?? "";
@@ -100,7 +103,11 @@ function isNegated(locked: "recover" | "maintain", text: string, match: RegExpEx
   const tailWords = tail.trim().split(/\s+/).filter(Boolean);
   const exceeds = EXCEED_PHRASE.test(match[0].trim());
   if (!governed || (list.length > 0 && (exceeds || VERB_FORMS.has(match[0].trim())))) return false;
-  if (exceeds && EXCEED_SCOPE.test(tail.trim()) && !EXCEED_EXCEPTION.test(tail)) return true;
+  // Anything after the scope ("during warmups, but go past it after") can grant what the warning withheld.
+  const sentenceRest = text.slice(match.index + match[0].length).split(SENTENCE_END)[0].trim();
+  if (exceeds && sentenceRest === tail.trim() && EXCEED_SCOPE.test(sentenceRest) && !EXCEED_EXCEPTION.test(sentenceRest)) {
+    return true;
+  }
   return tailWords.every((word) => NEGATED_TAIL.has(word) || keyword.test(word));
 }
 

@@ -115,6 +115,10 @@ describe("regexViolatesLock", () => {
     expect(regexViolatesLock("maintain", "Keep it under RPE 8. Avoid PRs and exceed that cap.")).toBe(true);
     expect(regexViolatesLock("maintain", "Don't exceed that limit until the last set.")).toBe(true);
     expect(regexViolatesLock("maintain", "Don't exceed that limit during warmups but go past it after.")).toBe(true);
+    for (const locked of ["maintain", "recover"] as const) {
+      expect(regexViolatesLock(locked, "Don't exceed that limit during warmups, but go past it on your working sets.")).toBe(true);
+      expect(regexViolatesLock(locked, "Don't exceed that limit during warmups and then feel free to add more.")).toBe(true);
+    }
   });
 
   it("leaves a warning not to exceed a limit alone", () => {
@@ -123,6 +127,8 @@ describe("regexViolatesLock", () => {
     expect(regexViolatesLock("recover", "Never go past your limit today; walk instead.")).toBe(false);
     expect(regexViolatesLock("maintain", "Don't exceed that limit during the last set.")).toBe(false);
     expect(regexViolatesLock("maintain", "Never go over your cap at any point in the session.")).toBe(false);
+    expect(regexViolatesLock("recover", "Don't push past that cap during the last set.")).toBe(false);
+    expect(regexViolatesLock("recover", "Push past that cap on the last set.")).toBe(true);
     // Two negators still count: doubt errs toward the lock.
     expect(regexViolatesLock("maintain", "Stay below 90% and don't exceed that limit.")).toBe(true);
   });
