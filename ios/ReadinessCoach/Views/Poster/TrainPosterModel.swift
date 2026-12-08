@@ -330,7 +330,8 @@ enum TrainPosterModel {
 
     static func cardDetail(_ state: TrainPlanState, today: TodayDTO?) -> String? {
         switch state {
-        case .none: return "Nothing planned."
+        // The title already says nothing is planned.
+        case .none: return nil
         case let .suggest(plan, _), let .planned(plan): return "\(plan.effort.title) effort."
         case .moved:
             guard let today else { return "Was planned for today." }

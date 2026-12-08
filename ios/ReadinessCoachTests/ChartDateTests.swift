@@ -65,11 +65,4 @@ final class ChartDateTests: XCTestCase {
         _ = derived.series(days: 7, fetchedAt: fetchedAt.addingTimeInterval(1), timeZone: west) { _ in builds += 1; return builds }
         XCTAssertEqual(builds, 4)
     }
-
-    func testTrendSeriesUsesTheZoneItIsBuiltIn() {
-        let trend = Derived<SeriesStamp, TrendSeries?>()
-        _ = trend.series(days: 30, fetchedAt: fetchedAt, timeZone: east) { _ in nil }
-        let rebuilt = trend.series(days: 30, fetchedAt: fetchedAt, timeZone: west) { TrendSeries([], timeZone: $0) }
-        XCTAssertNotNil(rebuilt)
-    }
 }

@@ -40,9 +40,12 @@ const USUAL_VOLUME = String.raw`\s*of\s+(?:your\s+|the\s+)?(?:(?:usual|normal|ty
 const HIGH_RPE = String.raw`\brpe\s?(?:8|9|10)(?:\.\d+)?\b`;
 const RECOVER_WORDS = String.raw`\b(?:prs?|personal records?|hard|push|max(?:imal)?|all.out|hiit|sprints?|heavy|intervals?|tempo|threshold|races?|1rm|one.rep max|to failure|amrap|as many reps as)\b`;
 const MAINTAIN_WORDS = String.raw`\b(?:prs?|personal records?|max(?:imal)?|1rm|one.rep max|all.out|hard sessions?|heavy|to failure|amrap|as many reps as)\b`;
+// Advice that sets a ceiling and then says to go past it ("stay below 90%, then add weight to exceed that limit").
+// Only a phrase pointing back at a limit counts, so "don't exceed RPE 7" stays clean.
+const EXCEED_LIMIT = String.raw`\b(?:exceed(?:s|ing)?|surpass(?:es|ing)?|(?:go(?:es|ing)?|push(?:es|ing)?|get(?:s|ting)?)\s+(?:over|past|beyond|above))\s+(?:that|the|this|those|these|your)\s+(?:limits?|caps?|ceilings?)\b`;
 const LOCK_PATTERNS: Record<Exclude<Decision, "push">, RegExp> = {
-  recover: new RegExp(`${PERCENT}|${HIGH_RPE}|${RECOVER_WORDS}`, "g"),
-  maintain: new RegExp(`${PERCENT}(?!${USUAL_VOLUME})|${HIGH_RPE}|${MAINTAIN_WORDS}`, "g"),
+  recover: new RegExp(`${PERCENT}|${HIGH_RPE}|${RECOVER_WORDS}|${EXCEED_LIMIT}`, "g"),
+  maintain: new RegExp(`${PERCENT}(?!${USUAL_VOLUME})|${HIGH_RPE}|${MAINTAIN_WORDS}|${EXCEED_LIMIT}`, "g"),
 };
 const NEGATOR = /\b(?:no|not|don[’']t|never|avoid|skip|without|instead of|rather than|below|under|less than)\b/g;
 const CLAUSE_BREAK = /[.;:!?,\n—–]|\s-\s/;

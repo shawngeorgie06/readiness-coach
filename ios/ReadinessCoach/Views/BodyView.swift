@@ -19,6 +19,13 @@ struct BodyView: View {
 
     private var resource: Resource<BodyResponse> { store.body }
 
+    /// The last 30 days' sleep, HRV and strain, behind the lede's likely
+    /// cause and "What usually helps". Empty until History loads.
+    private static let historyKey = ResourceKey.history(days: 30)
+    private var history: [ReadinessPoint] {
+        TrendsView.points(in: store.history[30]?.value, requestedDays: 30) ?? []
+    }
+
     /// True once real content (or an empty/error state) replaces the skeleton.
     private var perfContentReady: Bool { resource.value != nil || resource.error != nil }
 
@@ -68,6 +75,7 @@ struct BodyView: View {
                 ))
             }
             .task(id: store.taskID(.body)) { await store.refresh(.body) }
+            .task(id: store.taskID(Self.historyKey)) { await store.refresh(Self.historyKey) }
             .onAppear { if perfContentReady { PerfSignpost.endTabSwitchIfNeeded(tab: "recovery") } }
             .onChange(of: perfContentReady) { _, ready in
                 if ready { PerfSignpost.endTabSwitchIfNeeded(tab: "recovery") }
@@ -83,7 +91,9 @@ struct BodyView: View {
     /// readings with an old score.
     private func refreshAll() async {
         async let today = store.refresh(.today, force: true)
+        async let history = store.refresh(Self.historyKey, force: true)
         let body = await store.refresh(.body, force: true)
+        _ = await history
         if await today, body { refreshCount += 1 }
     }
 
@@ -108,7 +118,7 @@ struct BodyView: View {
             }
             .modifier(CoachZoomSource(id: .pillar(.recovery), namespace: coachZoom, enabled: !reduceMotion))
 
-            Text(RecoveryPosterModel.lede(today))
+            Text(RecoveryPosterModel.lede(today, history: history))
                 .font(PosterFont.text(16, .medium))
                 .foregroundStyle(Poster.ink)
                 .lineSpacing(3)
@@ -200,7 +210,7 @@ struct BodyView: View {
         }
 
         if let today {
-            RecoveryCoachCard { openCoach(today: today, fromNumber: false) }
+            RecoveryHelpsCard(habit: RecoveryHabit(history: history)) { openCoach(today: today, fromNumber: false) }
                 .padding(.top, 24)
         }
     }

@@ -107,6 +107,18 @@ describe("regexViolatesLock", () => {
     expect(regexViolatesLock("recover", "Test your 1RM today.")).toBe(true);
   });
 
+  it("flags advice that sets a ceiling and then says to go past it", () => {
+    expect(regexViolatesLock("maintain", "Stay below 90% and then add enough weight to exceed that limit.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Keep it under RPE 8, then push past that cap on the last set.")).toBe(true);
+    expect(regexViolatesLock("recover", "Walk, but go beyond your limit for the final mile.")).toBe(true);
+  });
+
+  it("leaves a warning not to exceed a limit alone", () => {
+    expect(regexViolatesLock("maintain", "Keep sets moderate. Don't exceed that limit.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Don't exceed RPE 7 today.")).toBe(false);
+    expect(regexViolatesLock("recover", "Never go past your limit today; walk instead.")).toBe(false);
+  });
+
   it("does not flag either locked directive", () => {
     expect(regexViolatesLock("recover", "Locked decision: RECOVER. Do not train hard today; walk, mobility, or full rest only.")).toBe(false);
     expect(regexViolatesLock("maintain", "Locked decision: MAINTAIN. No PRs or maximal work; cap intensity at RPE 7.")).toBe(false);

@@ -528,6 +528,50 @@ export interface ReadinessHistoryPoint {
   recoveryScore: number;
   loadScore: number;
   calibrating: boolean;
+  /** Hours asleep the night before this day, or null when no sleep was recorded. */
+  sleepHours: number | null;
+  /** The day's latest HRV reading (the one the recovery score uses), or null. */
+  hrvMs: number | null;
+  /** The day's latest resting heart rate, or null. */
+  restingHrBpm: number | null;
+  /** Total workout strain finished on this day; 0 when there was no workout. */
+  strain: number;
+}
+
+export type HistoryDayInputs = Pick<ReadinessHistoryPoint, "sleepHours" | "hrvMs" | "restingHrBpm" | "strain">;
+
+/**
+ * What went into each day, for the History screen: the night before's sleep,
+ * the day's latest HRV and resting heart rate, and its workout strain. Days are
+ * the caller's local calendar days (`tzOffsetMinutes` is local − UTC).
+ */
+export function historyDayInputs(
+  dates: string[],
+  sources: {
+    sleep: SleepSample[];
+    hrv: Array<{ startAt: Date; value: number | null }>;
+    restingHr: Array<{ startAt: Date; value: number | null }>;
+    workouts: Array<{ endAt: Date; strain: number }>;
+  },
+  tzOffsetMinutes = 0,
+): Map<string, HistoryDayInputs> {
+  return new Map(dates.map((iso) => {
+    const window = sleepWindowForDate(dateStart(iso), tzOffsetMinutes);
+    const slept = summarizeSleep(sources.sleep, window.start, window.end).durationHours;
+    const dayStart = localDateStart(iso, tzOffsetMinutes);
+    const dayEnd = addDays(dayStart, 1);
+    const hrv = latestInWindow(sources.hrv, dayStart, dayEnd);
+    const restingHr = latestInWindow(sources.restingHr, dayStart, dayEnd);
+    const strain = sources.workouts
+      .filter((workout) => workout.endAt >= dayStart && workout.endAt < dayEnd)
+      .reduce((total, workout) => total + workout.strain, 0);
+    return [iso, {
+      sleepHours: slept > 0 ? slept : null,
+      hrvMs: hrv == null ? null : round(hrv, 1),
+      restingHrBpm: restingHr == null ? null : round(restingHr, 1),
+      strain: round(strain, 1),
+    }];
+  }));
 }
 
 /** Daily readiness scores over a window, backfilling any not-yet-computed days (no advisor/LLM). */
@@ -561,14 +605,18 @@ export async function getReadinessHistory(
   });
   const stored = new Map(existing.map((score) => [score.date.toISOString().slice(0, 10), score]));
 
-  const data: ReadinessHistoryPoint[] = [];
   const total = Math.floor((target.getTime() - startDate.getTime()) / DAY_MS) + 1;
-  for (let index = 0; index < total; index += 1) {
-    const day = addDays(startDate, index);
-    const iso = day.toISOString().slice(0, 10);
+  const dates = Array.from({ length: Math.max(total, 0) }, (_, index) =>
+    addDays(startDate, index).toISOString().slice(0, 10));
+  const inputs = await historyInputs(userId, dates, tzOffsetMinutes);
+
+  const data: ReadinessHistoryPoint[] = [];
+  for (const iso of dates) {
     const row = stored.get(iso);
+    const dayInputs = inputs.get(iso) ?? { sleepHours: null, hrvMs: null, restingHrBpm: null, strain: 0 };
     if (row) {
       data.push({
+        ...dayInputs,
         date: iso,
         readiness: row.readiness,
         decision: row.decision as ReadinessHistoryPoint["decision"],
@@ -581,6 +629,7 @@ export async function getReadinessHistory(
       const score = await computeScore(userId, iso, tzOffsetMinutes);
       if (score.date !== iso) continue;
       data.push({
+        ...dayInputs,
         date: iso,
         readiness: score.readiness,
         decision: score.decision,
@@ -592,6 +641,47 @@ export async function getReadinessHistory(
     }
   }
   return { days, data };
+}
+
+/** Loads the samples behind `historyDayInputs` for a run of local days. */
+async function historyInputs(
+  userId: string,
+  dates: string[],
+  tzOffsetMinutes: number,
+): Promise<Map<string, HistoryDayInputs>> {
+  if (dates.length === 0) return new Map();
+  const first = dates[0];
+  const last = dates[dates.length - 1];
+  const firstNight = sleepWindowForDate(dateStart(first), tzOffsetMinutes);
+  const lastNight = sleepWindowForDate(dateStart(last), tzOffsetMinutes);
+  const dayStart = localDateStart(first, tzOffsetMinutes);
+  const dayEnd = addDays(localDateStart(last, tzOffsetMinutes), 1);
+  const [sleep, vitals, workouts] = await Promise.all([
+    prisma.healthSample.findMany({
+      where: { userId, type: "sleep_analysis", startAt: { lt: lastNight.end }, endAt: { gt: firstNight.start } },
+      select: { startAt: true, endAt: true, metadata: true },
+      orderBy: { startAt: "asc" },
+    }),
+    prisma.healthSample.findMany({
+      where: {
+        userId,
+        type: { in: ["hrv_sdnn", "resting_heart_rate"] },
+        startAt: { gte: dayStart, lt: dayEnd },
+        value: { not: null },
+      },
+      select: { type: true, startAt: true, value: true },
+    }),
+    prisma.workout.findMany({
+      where: { userId, endAt: { gte: dayStart, lt: dayEnd } },
+      select: { endAt: true, strain: true },
+    }),
+  ]);
+  return historyDayInputs(dates, {
+    sleep,
+    hrv: vitals.filter((sample) => sample.type === "hrv_sdnn"),
+    restingHr: vitals.filter((sample) => sample.type === "resting_heart_rate"),
+    workouts,
+  }, tzOffsetMinutes);
 }
 
 export async function getSleepDetails(userId: string, days: number, requestedDate = defaultRequestedDate(), tzOffsetMinutes = 0) {

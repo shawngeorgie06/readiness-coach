@@ -211,7 +211,7 @@ struct ReadinessHistoryResponse: Codable {
     let data: [ReadinessPoint]
 }
 
-struct ReadinessPoint: Codable, Identifiable {
+struct ReadinessPoint: Codable, Identifiable, Equatable {
     let date: String
     let readiness: Double
     let decision: Decision
@@ -219,6 +219,15 @@ struct ReadinessPoint: Codable, Identifiable {
     let recoveryScore: Double
     let loadScore: Double
     let calibrating: Bool
+    /// The night before, in hours; nil with no sleep recorded. Optional so
+    /// responses saved before the server sent it still decode.
+    var sleepHours: Double? = nil
+    /// The day's latest HRV reading, in ms.
+    var hrvMs: Double? = nil
+    /// The day's latest resting heart rate, in bpm.
+    var restingHrBpm: Double? = nil
+    /// Total strain (0–21) of workouts that ended that day; 0 with none.
+    var strain: Double? = nil
     var id: String { date }
 }
 
