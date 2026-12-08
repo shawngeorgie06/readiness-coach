@@ -17,7 +17,7 @@ final class PosterHistoryTests: XCTestCase {
     private func day(_ n: Int) -> String { String(format: "2026-10-%02d", n) }
 
     /// Oct 1–23 at 70 on good sleep, then a week at 58 with two short nights,
-    /// lower HRV and a hard session on Thursday the 29th.
+    /// lower HRV and a high-strain Thursday the 29th.
     private var month: [ReadinessPoint] {
         let before = (1...23).map { point(day($0), 70) }
         let week = (24...30).map { n in
@@ -42,7 +42,7 @@ final class PosterHistoryTests: XCTestCase {
             poster.lede,
             "Readiness averaged 70 before this week, then slid to 58 this week. "
                 + "Sleep fell the most, down 15 points. "
-                + "Two nights under 7 hours this week, plus Thursday's hard session."
+                + "Two nights under 7 hours this week, plus a high-strain Thursday."
         )
         XCTAssertEqual(poster.sticker.top, "30-day")
         XCTAssertEqual(poster.sticker.value, "67")
@@ -74,6 +74,23 @@ final class PosterHistoryTests: XCTestCase {
         XCTAssertEqual(poster.bands, [
             .init(decision: .push, count: 1), .init(decision: .maintain, count: 1), .init(decision: .recover, count: 1),
         ])
+    }
+
+    func testRangeEndsOnTheRequestedDayWhenTodayIsPending() throws {
+        // Asked on the 31st; the 31st's score isn't saved yet.
+        let poster = try XCTUnwrap(HistoryPoster(points: month, days: 7, endingOn: "2026-10-31"))
+        XCTAssertEqual(poster.slots.map(\.date), (25...31).map(day))
+        XCTAssertNil(poster.slots.last?.point)
+        XCTAssertEqual(poster.points.last?.date, day(30))
+        // A stale requested day never pulls the range behind the newest saved day.
+        let stale = try XCTUnwrap(HistoryPoster(points: month, days: 7, endingOn: "2026-10-20"))
+        XCTAssertEqual(stale.slots.last?.date, day(30))
+    }
+
+    func testChartBandsNameScoreRangesNotCalls() throws {
+        let poster = try XCTUnwrap(HistoryPoster(points: month, days: 30))
+        let geometry = HistoryChartGeometry(poster: poster, size: CGSize(width: 300, height: 150))
+        XCTAssertEqual(geometry.bandLabels.map(\.text), ["75+", "50–74", "UNDER 50"])
     }
 
     func testDaysOutsideTheRangeAreLeftOut() throws {
@@ -108,12 +125,12 @@ final class PosterHistoryTests: XCTestCase {
         XCTAssertEqual(poster.inputs[1].value, "7h 4m")
         XCTAssertEqual(poster.inputs[1].caption, "This week, vs 7h 30m before")
         XCTAssertEqual(poster.inputs[2].value, "Moderate")
-        XCTAssertEqual(poster.inputs[2].caption, "One hard session, on Thursday")
+        XCTAssertEqual(poster.inputs[2].caption, "One high-strain day, on Thursday")
         XCTAssertTrue(poster.inputs[2].bars)
         XCTAssertEqual(poster.inputs[0].series.count, 30)
         XCTAssertEqual(
             poster.inputs[2].accessibilityLabel,
-            "Load, 25 percent of readiness. Moderate. One hard session, on Thursday."
+            "Load, 25 percent of readiness. Moderate. One high-strain day, on Thursday."
         )
     }
 
@@ -137,7 +154,7 @@ final class PosterHistoryTests: XCTestCase {
         XCTAssertEqual(pattern.longNights, 3)
         XCTAssertEqual(pattern.longAverage, 74)
         XCTAssertEqual(pattern.shortAverage, 62)
-        XCTAssertEqual(pattern.title, "Seven hours matters.")
+        XCTAssertEqual(pattern.title, "Higher after seven hours.")
         XCTAssertEqual(String(HistoryPatternCard.body(pattern).characters), "After 3 nights of 7 hours or more, your readiness averaged  74 . After the other 3, it averaged  62 .")
         XCTAssertEqual(pattern.spoken, "After 3 nights of 7 hours or more, your readiness averaged 74. After the other 3, it averaged 62.")
     }

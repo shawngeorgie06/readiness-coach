@@ -65,11 +65,12 @@ struct HistoryPoster: Equatable {
         let shortNights: Int
         let shortAverage: Double
 
+        /// What the averages show, not why: other things change with sleep.
         var title: String {
             let gap = longAverage - shortAverage
-            if gap >= 3 { return "Seven hours matters." }
-            if gap <= -3 { return "Seven hours hasn't helped lately." }
-            return "Seven hours hasn't mattered much."
+            if gap >= 3 { return "Higher after seven hours." }
+            if gap <= -3 { return "Lower after seven hours." }
+            return "About even either way."
         }
 
         var spoken: String {
@@ -111,11 +112,15 @@ struct HistoryPoster: Equatable {
         }
     }
 
-    init?(points unsorted: [ReadinessPoint], days: Int) {
+    /// `endingOn` is the day the range was asked for. The newest saved day
+    /// can be earlier (today's score still pending), and the range must not
+    /// slide back with it.
+    init?(points unsorted: [ReadinessPoint], days: Int, endingOn requested: String? = nil) {
         let points = unsorted.sorted { $0.date < $1.date }
         guard let last = points.last, days > 0 else { return nil }
         let byDate = Dictionary(points.map { ($0.date, $0) }, uniquingKeysWith: { _, latest in latest })
-        let slots = TodayTrend.dates(endingOn: last.date, count: days).map { Slot(date: $0, point: byDate[$0]) }
+        let end = max(requested ?? last.date, last.date)
+        let slots = TodayTrend.dates(endingOn: end, count: days).map { Slot(date: $0, point: byDate[$0]) }
         // Points outside the slots (a response longer than asked) are left out.
         let shown = slots.compactMap(\.point)
         guard !shown.isEmpty else { return nil }
@@ -218,7 +223,8 @@ struct HistoryPoster: Equatable {
             : "\(pillar.title) rose the most, up \(points) \(points == "1" ? "point" : "points")."
     }
 
-    /// Short nights and hard sessions this week, when there were any.
+    /// Short nights and high-strain days this week, when there were any. The
+    /// server sums a day's workouts, so strain is per day, not per session.
     static func causes(_ week: [ReadinessPoint]) -> String? {
         let shortNights = week.filter { ($0.sleepHours ?? .infinity) < enoughSleep }.count
         let hard = week.filter { ($0.strain ?? 0) >= hardStrain }
@@ -229,13 +235,13 @@ struct HistoryPoster: Equatable {
         case (_, 0):
             return "\(count(shortNights)) \(nights) under 7 hours this week."
         case (0, 1):
-            return "One hard session this week, on \(fullWeekday(hard[0].date))."
+            return "One high-strain day this week, on \(fullWeekday(hard[0].date))."
         case (0, _):
-            return "\(count(hard.count)) hard sessions this week."
+            return "\(count(hard.count)) high-strain days this week."
         case (_, 1):
-            return "\(count(shortNights)) \(nights) under 7 hours this week, plus \(fullWeekday(hard[0].date))'s hard session."
+            return "\(count(shortNights)) \(nights) under 7 hours this week, plus a high-strain \(fullWeekday(hard[0].date))."
         default:
-            return "\(count(shortNights)) \(nights) under 7 hours this week, plus \(count(hard.count).lowercased()) hard sessions."
+            return "\(count(shortNights)) \(nights) under 7 hours this week, plus \(count(hard.count).lowercased()) high-strain days."
         }
     }
 
@@ -313,25 +319,25 @@ struct HistoryPoster: Equatable {
             return Input(pillar: .load, value: "—", caption: caption, series: strain, bars: true)
         }
         let hard = split.weekPoints.filter { ($0.strain ?? 0) >= hardStrain }
-        let workouts = week.filter { $0 > 0 }.count
+        let trainingDays = week.filter { $0 > 0 }.count
         let value: String
         let caption: String
-        switch (workouts, hard.count) {
+        switch (trainingDays, hard.count) {
         case (0, _):
             value = "Rest"
-            caption = "No workouts this week"
+            caption = "No training this week"
         case (1, 0):
             value = "Light"
-            caption = "One workout, not a hard one"
+            caption = "One training day, not a hard one"
         case (_, 0):
             value = "Light"
-            caption = "\(count(workouts)) workouts, none hard"
+            caption = "\(count(trainingDays)) training days, none hard"
         case (_, 1):
             value = "Moderate"
-            caption = "One hard session, on \(fullWeekday(hard[0].date))"
+            caption = "One high-strain day, on \(fullWeekday(hard[0].date))"
         default:
             value = hard.count >= 3 ? "Heavy" : "Moderate"
-            caption = "\(count(hard.count)) hard sessions this week"
+            caption = "\(count(hard.count)) high-strain days this week"
         }
         return Input(pillar: .load, value: value, caption: caption, series: strain, bars: true)
     }
@@ -459,13 +465,15 @@ struct HistoryChartGeometry {
         CGRect(x: Self.inset, y: 0, width: plotWidth, height: max(y(75), 0))
     }
 
-    /// Each band's name, centred in its stretch of the plot.
+    /// Each score range, centred in its stretch of the plot. Ranges, not
+    /// calls: a calibrating day can score 80 and still be Maintain, so the
+    /// saved Push calls are the dots.
     var bandLabels: [BandLabel] {
         let top = y(domain.upperBound), push = y(75), recover = y(50), bottom = y(domain.lowerBound)
         return [
-            BandLabel(text: "PUSH", y: (top + push) / 2),
-            BandLabel(text: "MAINTAIN", y: (push + recover) / 2),
-            BandLabel(text: "RECOVER", y: (recover + bottom) / 2),
+            BandLabel(text: "75+", y: (top + push) / 2),
+            BandLabel(text: "50–74", y: (push + recover) / 2),
+            BandLabel(text: "UNDER 50", y: (recover + bottom) / 2),
         ]
     }
 

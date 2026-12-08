@@ -39,7 +39,7 @@ final class PosterRecoveryTests: XCTestCase {
         XCTAssertEqual(RecoveryPosterModel.lede(today(drivers: [])), Pillar.recovery.summary + ".", "no baselines, no numbers")
     }
 
-    // MARK: Likely cause and what helps
+    // MARK: Recent strain and what helps
 
     private func day(_ date: String, hours: Double? = 7.5, hrv: Double? = 60, strain: Double? = 0) -> ReadinessPoint {
         ReadinessPoint(
@@ -49,7 +49,7 @@ final class PosterRecoveryTests: XCTestCase {
         )
     }
 
-    func testLedeNamesTheLikelyCauseOnlyWhileRecoveryIsOff() {
+    func testLedeStatesRecentStrainOnlyWhileRecoveryIsOff() {
         // Scored Saturday Oct 24: hard Thursday, short nights into Fri and Sat.
         let history = [
             day("2026-10-20", hours: 5, strain: 18), // outside both windows
@@ -65,15 +65,15 @@ final class PosterRecoveryTests: XCTestCase {
         XCTAssertEqual(
             RecoveryPosterModel.lede(t, history: history),
             "HRV is 41 ms, under your usual 48–55. Resting heart rate is 58 bpm, within your usual 55–61. "
-                + "Thursday's hard session and two short nights are the likely cause."
+                + "In the days before: two short nights and a high-strain Thursday."
         )
-        XCTAssertEqual(RecoveryPosterModel.likelyCause(t, history: [day("2026-10-24", hours: 6)]), "A short night is the likely cause.")
+        XCTAssertEqual(RecoveryPosterModel.recentStrain(t, history: [day("2026-10-24", hours: 6)]), "In the days before: a short night.")
         XCTAssertEqual(
-            RecoveryPosterModel.likelyCause(t, history: [day("2026-10-21", strain: 15), day("2026-10-23", strain: 14)]),
-            "Two hard sessions are the likely cause."
+            RecoveryPosterModel.recentStrain(t, history: [day("2026-10-21", strain: 15), day("2026-10-23", strain: 14)]),
+            "In the days before: two high-strain days."
         )
-        XCTAssertNil(RecoveryPosterModel.likelyCause(t, history: [day("2026-10-24")]), "nothing to point at")
-        // Within range: no cause, however the days went.
+        XCTAssertNil(RecoveryPosterModel.recentStrain(t, history: [day("2026-10-24")]), "nothing to point at")
+        // Within range: nothing added, however the days went.
         t.baselines = baselines(
             hrv: baseline(today: 52, band: (48, 55), position: .within),
             restingHr: baseline(today: 58, band: (55, 61), position: .within)
@@ -81,7 +81,7 @@ final class PosterRecoveryTests: XCTestCase {
         XCTAssertEqual(RecoveryPosterModel.lede(t, history: history), RecoveryPosterModel.lede(t))
         // A high resting heart rate counts as off.
         t.baselines = baselines(restingHr: baseline(today: 66, band: (55, 61), position: .above))
-        XCTAssertEqual(RecoveryPosterModel.likelyCause(t, history: history), "Thursday's hard session and two short nights are the likely cause.")
+        XCTAssertEqual(RecoveryPosterModel.recentStrain(t, history: history), "In the days before: two short nights and a high-strain Thursday.")
     }
 
     func testHabitComparesHrvAfterFullAndShortNights() throws {

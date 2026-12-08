@@ -62,6 +62,11 @@ const VERB_FORMS = new Set(["sprint", "race", "push", "max", "hard", "pr"]);
 const COMPARATIVE = /^(?:below|under|less than)$/;
 const isLowCeiling = (keyword: string) => /^(?:rpe\s?8|\D?90\s?%)$/.test(keyword.trim());
 const TAIL_STOP = /\b(?:and|or|then)\b/;
+const EXCEED_PHRASE = new RegExp(`^${EXCEED_LIMIT}$`);
+/** A directly negated cap phrase may be scoped ("don't exceed that limit during the last set")... */
+const EXCEED_SCOPE = /^(?:during|in|on|for|at|throughout|across|anywhere)\b/;
+/** ...unless the scope carves out an exception ("don't exceed that limit until the last set"). */
+const EXCEED_EXCEPTION = /\b(?:until|till|unless|except|before|after|but|other than|apart from|besides)\b/;
 
 /**
  * A keyword is negated only when all of these hold, so doubt errs toward the lock:
@@ -71,10 +76,12 @@ const TAIL_STOP = /\b(?:and|or|then)\b/;
  * - the words between them fit "negator [verb] [verb] [article] [keyword and|or]* keyword", so the negator governs
  *   it ("skip heavy lifting", "don't go too hard", "avoid intervals and sprints"), not something else
  *   ("skip warmups and sprint", "do not stop at RPE 9", "avoid intervals and go hard");
- * - a keyword reached through a list is not a verb form ("skip the intervals and sprint" counts);
+ * - a keyword reached through a list is not a verb form or a cap phrase ("skip the intervals and sprint" and
+ *   "avoid PRs and exceed that cap" count);
  * - the rest of its clause, up to "and", "or" or "then", holds only other keywords or words like "work" or "today"
  *   ("don't push hard today"), so "don't go too hard on your 30-minute run" and "skip the AMRAP and PR today
- *   instead" still count.
+ *   instead" still count. A directly negated cap phrase may also be scoped ("don't exceed that limit during the
+ *   last set"), but not with an exception ("don't exceed that limit until the last set" counts).
  */
 function isNegated(locked: "recover" | "maintain", text: string, match: RegExpExecArray, keyword: RegExp): boolean {
   const clause = text.slice(0, match.index).split(CLAUSE_BREAK).pop() ?? "";
@@ -91,7 +98,9 @@ function isNegated(locked: "recover" | "maintain", text: string, match: RegExpEx
     list.length % 2 === 0 && list.every((word, n) => (n % 2 === 0 ? keyword.test(word) : word === "and" || word === "or"));
   const tail = text.slice(match.index + match[0].length).split(CLAUSE_BREAK)[0].split(TAIL_STOP)[0];
   const tailWords = tail.trim().split(/\s+/).filter(Boolean);
-  if (!governed || (list.length > 0 && VERB_FORMS.has(match[0].trim()))) return false;
+  const exceeds = EXCEED_PHRASE.test(match[0].trim());
+  if (!governed || (list.length > 0 && (exceeds || VERB_FORMS.has(match[0].trim())))) return false;
+  if (exceeds && EXCEED_SCOPE.test(tail.trim()) && !EXCEED_EXCEPTION.test(tail)) return true;
   return tailWords.every((word) => NEGATED_TAIL.has(word) || keyword.test(word));
 }
 

@@ -112,9 +112,12 @@ struct TrendsView: View {
     /// This range's poster, rebuilt only when the resource changes.
     private var poster: HistoryPoster? {
         let response = resource.value
+        let requestedDay = resource.day
         let requestedDays = days
         return derived.series(days: requestedDays, fetchedAt: resource.fetchedAt) { _ in
-            Self.points(in: response, requestedDays: requestedDays).flatMap { HistoryPoster(points: $0, days: requestedDays) }
+            Self.points(in: response, requestedDays: requestedDays).flatMap {
+                HistoryPoster(points: $0, days: requestedDays, endingOn: requestedDay)
+            }
         }
     }
 

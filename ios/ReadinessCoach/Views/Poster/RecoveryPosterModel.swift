@@ -41,12 +41,12 @@ enum RecoveryPosterModel {
     /// HRV and resting heart rate against your usual range, from the readings
     /// the server measured. The server's driver sentences aren't used: with a
     /// reading missing it scores a stand-in value and states it as measured.
-    /// When recovery is off and the saved days show a reason, the likely
-    /// cause follows.
+    /// When recovery is off, the short nights and high-strain days just
+    /// before it follow.
     static func lede(_ today: TodayDTO, history: [ReadinessPoint] = []) -> String {
         let readings = readingsLede(today)
-        guard let cause = likelyCause(today, history: history) else { return readings }
-        return "\(readings) \(cause)"
+        guard let recent = recentStrain(today, history: history) else { return readings }
+        return "\(readings) \(recent)"
     }
 
     private static func readingsLede(_ today: TodayDTO) -> String {
@@ -62,9 +62,11 @@ enum RecoveryPosterModel {
     }
 
     /// Short nights (under 7 hours) in the three nights up to the scored day
-    /// and hard sessions in the three days before it, named only while HRV is
-    /// under or resting heart rate over your usual range. Nil without either.
-    static func likelyCause(_ today: TodayDTO, history: [ReadinessPoint]) -> String? {
+    /// and high-strain days in the three days before it, named only while HRV
+    /// is under or resting heart rate over your usual range. Stated as what
+    /// happened, not as the cause: the saved days can't show what moved HRV.
+    /// Nil without either.
+    static func recentStrain(_ today: TodayDTO, history: [ReadinessPoint]) -> String? {
         guard let baselines = today.baselines else { return nil }
         let off = [(RecoveryMetric.hrv, baselines.hrv), (.restingHr, baselines.restingHr)].contains { metric, baseline in
             baseline.today != nil && RecoveryBand.isOff(position: baseline.position, metric: metric) == true
@@ -78,24 +80,19 @@ enum RecoveryPosterModel {
         }.count
         let hard = daysBefore.filter { (byDate[$0]?.strain ?? 0) >= HistoryPoster.hardStrain }
 
-        let sessions: String? = switch hard.count {
-        case 0: nil
-        case 1: "\(HistoryPoster.fullWeekday(hard[0]))'s hard session"
-        default: "\(HistoryPoster.count(hard.count)) hard sessions"
-        }
         let shortNights: String? = switch short {
         case 0: nil
         case 1: "a short night"
         default: "\(HistoryPoster.count(short).lowercased()) short nights"
         }
-        switch (sessions, shortNights) {
-        case let (sessions?, nights?): return "\(sessions) and \(nights) are the likely cause."
-        case let (sessions?, nil): return "\(sessions) \(hard.count == 1 ? "is" : "are") the likely cause."
-        case let (nil, nights?):
-            let capitalized = nights.prefix(1).uppercased() + nights.dropFirst()
-            return "\(capitalized) \(short == 1 ? "is" : "are") the likely cause."
-        case (nil, nil): return nil
+        let highStrain: String? = switch hard.count {
+        case 0: nil
+        case 1: "a high-strain \(HistoryPoster.fullWeekday(hard[0]))"
+        default: "\(HistoryPoster.count(hard.count).lowercased()) high-strain days"
         }
+        let recent = [shortNights, highStrain].compactMap { $0 }
+        guard !recent.isEmpty else { return nil }
+        return "In the days before: \(recent.joined(separator: " and "))."
     }
 
     private static func sentence(_ metric: RecoveryMetric, _ baseline: MetricBaselineDTO) -> String? {

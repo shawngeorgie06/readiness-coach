@@ -182,8 +182,9 @@ describe("localDateStart", () => {
 describe("historyDayInputs", () => {
   const at = (iso: string) => new Date(iso);
 
-  it("files the night before, the day's latest vitals and its strain under each local day", () => {
+  it("files the night before, the scored vitals and the local day's strain under each day", () => {
     // EDT (−240): Oct 21 runs 04:00Z Oct 21 → 04:00Z Oct 22; its night ends at 16:00Z Oct 21.
+    // Vitals follow the scorer's UTC day, so the 01:00Z Oct 22 reading belongs to Oct 22.
     const inputs = historyDayInputs(["2026-10-20", "2026-10-21"], {
       sleep: [
         { startAt: at("2026-10-21T03:00:00Z"), endAt: at("2026-10-21T07:00:00Z"), metadata: { stage: "core" } },
@@ -192,7 +193,7 @@ describe("historyDayInputs", () => {
       hrv: [
         { startAt: at("2026-10-21T09:00:00Z"), value: 44 },
         { startAt: at("2026-10-21T12:00:00Z"), value: 41.26 },
-        // 01:00Z Oct 22 is still the evening of Oct 21 in EDT.
+        // Evening of Oct 21 in EDT, but the scorer files it under Oct 22.
         { startAt: at("2026-10-22T01:00:00Z"), value: 39 },
         { startAt: at("2026-10-21T13:00:00Z"), value: null },
       ],
@@ -204,7 +205,7 @@ describe("historyDayInputs", () => {
       ],
     }, -240);
 
-    expect(inputs.get("2026-10-21")).toEqual({ sleepHours: 7.5, hrvMs: 39, restingHrBpm: null, strain: 15.5 });
+    expect(inputs.get("2026-10-21")).toEqual({ sleepHours: 7.5, hrvMs: 41.3, restingHrBpm: null, strain: 15.5 });
     expect(inputs.get("2026-10-20")).toEqual({ sleepHours: null, hrvMs: null, restingHrBpm: 54, strain: 0 });
   });
 
