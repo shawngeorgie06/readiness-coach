@@ -260,7 +260,13 @@ struct TodayTrendChart: View, Animatable {
                     .font(PosterFont.display(13, relativeTo: .caption))
                     .foregroundColor(Poster.onCobalt)
                 context.opacity = min(pop, 1) * (fades ? self.line : 1)
-                context.draw(label, at: CGPoint(x: end.x - 9, y: end.y), anchor: .trailing)
+                // On a cobalt patch so the line coming in can't cut through it.
+                let text = context.resolve(label)
+                let textSize = text.measure(in: CGSize(width: 80, height: 40))
+                let frame = CGRect(x: end.x - 9 - textSize.width, y: end.y - textSize.height / 2,
+                                   width: textSize.width, height: textSize.height)
+                context.fill(Path(roundedRect: frame.insetBy(dx: -3, dy: -1), cornerRadius: 3), with: .color(Poster.cobalt))
+                context.draw(text, in: frame)
             }
         }
         // The end label sits in a fixed-height lane; the summary reads the value.

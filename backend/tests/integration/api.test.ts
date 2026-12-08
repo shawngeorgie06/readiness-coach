@@ -254,6 +254,22 @@ describe("backend API integration", () => {
     expect(history.body.data.at(-1).readiness).toBe(today.body.readiness);
   });
 
+  it("returns each day's sleep, HRV, resting heart rate and strain with history", async () => {
+    await request(app).post("/v1/sync").set("Authorization", authorization).send(syncPayload).expect(200);
+    const history = await request(app)
+      .get(`/v1/history?days=1&date=${date}`)
+      .set("Authorization", authorization)
+      .expect(200);
+    expect(history.body.data).toHaveLength(1);
+    expect(history.body.data[0]).toMatchObject({
+      date,
+      sleepHours: 8,
+      hrvMs: 55,
+      restingHrBpm: 53,
+      strain: 0,
+    });
+  });
+
   it("returns 404 deleting an unknown user", async () => {
     await request(app)
       .delete("/v1/user?userId=unknown")

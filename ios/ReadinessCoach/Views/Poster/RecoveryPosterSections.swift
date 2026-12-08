@@ -300,12 +300,17 @@ struct RecoveryTrendChart: View, Animatable {
                 let label = Text("\(trend.metric.vital.format(value)) \(trend.metric.unit)")
                     .font(PosterFont.display(13, relativeTo: .caption))
                     .foregroundColor(Poster.onCobalt)
+                // On a cobalt patch so an earlier stretch of the line can't cut it.
+                let text = context.resolve(label)
+                let textSize = text.measure(in: CGSize(width: 80, height: 40))
                 let below = geometry.endLabelBelow
-                context.draw(
-                    label,
-                    at: CGPoint(x: end.x + 6, y: below ? end.y + 8 : end.y - 8),
-                    anchor: below ? .topTrailing : .bottomTrailing
+                let frame = CGRect(
+                    x: end.x + 6 - textSize.width,
+                    y: below ? end.y + 8 : end.y - 8 - textSize.height,
+                    width: textSize.width, height: textSize.height
                 )
+                context.fill(Path(roundedRect: frame.insetBy(dx: -3, dy: -1), cornerRadius: 3), with: .color(Poster.cobalt))
+                context.draw(text, in: frame)
             }
         }
         // Labels sit in fixed lanes; the summary and descriptor read the values.
@@ -572,21 +577,22 @@ struct RecoveryWeekTable: View {
     }
 }
 
-/// "What helps": a way into the coach about recovery. The server has no
-/// personal pattern to show here yet.
-struct RecoveryCoachCard: View {
+/// "What usually helps": your HRV after full nights against short ones when
+/// the saved days show it, else a way into the coach about recovery.
+struct RecoveryHelpsCard: View {
+    let habit: RecoveryHabit?
     let askCoach: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PosterLabel("What helps")
-            Text("Ask what would help.")
+            PosterLabel(habit == nil ? "What helps" : "What usually helps")
+            Text(habit?.title ?? "Ask what would help.")
                 .font(PosterFont.display(20, relativeTo: .title3))
                 .foregroundStyle(Poster.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 6)
                 .accessibilityAddTraits(.isHeader)
-            Text("The coach sees the HRV, resting heart rate and usual ranges behind this score.")
+            Text(habit?.body ?? "The coach sees the HRV, resting heart rate and usual ranges behind this score.")
                 .font(PosterFont.text(15, .medium))
                 .foregroundStyle(Poster.ink)
                 .lineSpacing(3)

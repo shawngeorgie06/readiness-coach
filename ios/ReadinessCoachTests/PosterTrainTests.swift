@@ -543,6 +543,8 @@ final class PosterTrainTests: XCTestCase {
         XCTAssertEqual(TrainPosterModel.headline(.suggest(focus, to: "2026-11-15")).spoken, "Save the hard one for Sunday.")
         XCTAssertEqual(TrainPosterModel.moveChip(moved), "SAT → SUN")
         XCTAssertNil(TrainPosterModel.moveChip(focus))
+        // The empty card's title says it; no detail line repeats it.
+        XCTAssertNil(TrainPosterModel.cardDetail(.none, today: score))
         XCTAssertEqual(TrainPosterModel.duration(125), "2h 05m")
         XCTAssertEqual(TrainPosterModel.duration(45), "45 min")
         XCTAssertEqual(TrainPosterModel.comingUp([focus, moved, plan("far", "2026-11-21")], today: day), [moved])

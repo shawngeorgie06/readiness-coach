@@ -39,6 +39,64 @@ final class PosterRecoveryTests: XCTestCase {
         XCTAssertEqual(RecoveryPosterModel.lede(today(drivers: [])), Pillar.recovery.summary + ".", "no baselines, no numbers")
     }
 
+    // MARK: Recent strain and what helps
+
+    private func day(_ date: String, hours: Double? = 7.5, hrv: Double? = 60, strain: Double? = 0) -> ReadinessPoint {
+        ReadinessPoint(
+            date: date, readiness: 60, decision: .maintain,
+            sleepScore: 60, recoveryScore: 60, loadScore: 60, calibrating: false,
+            sleepHours: hours, hrvMs: hrv, restingHrBpm: 55, strain: strain
+        )
+    }
+
+    func testLedeStatesRecentStrainOnlyWhileRecoveryIsOff() {
+        // Scored Saturday Oct 24: hard Thursday, short nights into Fri and Sat.
+        let history = [
+            day("2026-10-20", hours: 5, strain: 18), // outside both windows
+            day("2026-10-22", strain: 16),
+            day("2026-10-23", hours: 6),
+            day("2026-10-24", hours: 6.5, strain: 20), // today's session can't explain this morning
+        ]
+        var t = today(drivers: [])
+        t.baselines = baselines(
+            hrv: baseline(today: 41, band: (48, 55), position: .below),
+            restingHr: baseline(today: 58, band: (55, 61), position: .within)
+        )
+        XCTAssertEqual(
+            RecoveryPosterModel.lede(t, history: history),
+            "HRV is 41 ms, under your usual 48–55. Resting heart rate is 58 bpm, within your usual 55–61. "
+                + "In the days before: two short nights and a high-strain Thursday."
+        )
+        XCTAssertEqual(RecoveryPosterModel.recentStrain(t, history: [day("2026-10-24", hours: 6)]), "In the days before: a short night.")
+        XCTAssertEqual(
+            RecoveryPosterModel.recentStrain(t, history: [day("2026-10-21", strain: 15), day("2026-10-23", strain: 14)]),
+            "In the days before: two high-strain days."
+        )
+        XCTAssertNil(RecoveryPosterModel.recentStrain(t, history: [day("2026-10-24")]), "nothing to point at")
+        // Within range: nothing added, however the days went.
+        t.baselines = baselines(
+            hrv: baseline(today: 52, band: (48, 55), position: .within),
+            restingHr: baseline(today: 58, band: (55, 61), position: .within)
+        )
+        XCTAssertEqual(RecoveryPosterModel.lede(t, history: history), RecoveryPosterModel.lede(t))
+        // A high resting heart rate counts as off.
+        t.baselines = baselines(restingHr: baseline(today: 66, band: (55, 61), position: .above))
+        XCTAssertEqual(RecoveryPosterModel.recentStrain(t, history: history), "In the days before: two short nights and a high-strain Thursday.")
+    }
+
+    func testHabitComparesHrvAfterFullAndShortNights() throws {
+        let full = (1...4).map { day(String(format: "2026-10-%02d", $0), hours: 8, hrv: 62) }
+        let short = (5...7).map { day(String(format: "2026-10-%02d", $0), hours: 6, hrv: 55) }
+        let habit = try XCTUnwrap(RecoveryHabit(history: full + short + [day("2026-10-08", hours: nil, hrv: 90)]))
+        XCTAssertEqual([habit.longNights, habit.shortNights, habit.longAverage, habit.shortAverage], [4, 3, 62, 55])
+        XCTAssertEqual(habit.title, "One full night.")
+        XCTAssertEqual(habit.body, "Your HRV has averaged 62 ms after 4 nights of 7 hours or more, and 55 ms after 3 shorter ones.")
+        XCTAssertNil(RecoveryHabit(history: full + short.prefix(2)), "needs three short nights")
+        let close = (5...7).map { day(String(format: "2026-10-%02d", $0), hours: 6, hrv: 60) }
+        XCTAssertNil(RecoveryHabit(history: full + close), "a 2 ms gap isn't a pattern")
+        XCTAssertNil(RecoveryHabit(history: []))
+    }
+
     func testStreakTitleNeedsTwoDays() {
         XCTAssertNil(RecoveryPosterModel.streakTitle(0))
         XCTAssertNil(RecoveryPosterModel.streakTitle(1))

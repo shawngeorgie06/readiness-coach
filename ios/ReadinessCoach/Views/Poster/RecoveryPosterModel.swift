@@ -41,7 +41,15 @@ enum RecoveryPosterModel {
     /// HRV and resting heart rate against your usual range, from the readings
     /// the server measured. The server's driver sentences aren't used: with a
     /// reading missing it scores a stand-in value and states it as measured.
-    static func lede(_ today: TodayDTO) -> String {
+    /// When recovery is off, the short nights and high-strain days just
+    /// before it follow.
+    static func lede(_ today: TodayDTO, history: [ReadinessPoint] = []) -> String {
+        let readings = readingsLede(today)
+        guard let recent = recentStrain(today, history: history) else { return readings }
+        return "\(readings) \(recent)"
+    }
+
+    private static func readingsLede(_ today: TodayDTO) -> String {
         guard let baselines = today.baselines else { return Pillar.recovery.summary + "." }
         let hrv = sentence(.hrv, baselines.hrv)
         let resting = sentence(.restingHr, baselines.restingHr)
@@ -51,6 +59,40 @@ enum RecoveryPosterModel {
         case let (nil, resting?): return "No HRV reading yet. \(resting)"
         case (nil, nil): return "No HRV or resting heart rate reading for this score yet."
         }
+    }
+
+    /// Short nights (under 7 hours) in the three nights up to the scored day
+    /// and high-strain days in the three days before it, named only while HRV
+    /// is under or resting heart rate over your usual range. Stated as what
+    /// happened, not as the cause: the saved days can't show what moved HRV.
+    /// Nil without either.
+    static func recentStrain(_ today: TodayDTO, history: [ReadinessPoint]) -> String? {
+        guard let baselines = today.baselines else { return nil }
+        let off = [(RecoveryMetric.hrv, baselines.hrv), (.restingHr, baselines.restingHr)].contains { metric, baseline in
+            baseline.today != nil && RecoveryBand.isOff(position: baseline.position, metric: metric) == true
+        }
+        guard off else { return nil }
+        let byDate = Dictionary(history.map { ($0.date, $0) }, uniquingKeysWith: { _, last in last })
+        let nights = TodayTrend.dates(endingOn: today.date, count: 3)
+        let daysBefore = TodayTrend.dates(endingOn: today.date, count: 4).dropLast()
+        let short = nights.filter { day in
+            byDate[day]?.sleepHours.map { $0 < HistoryPoster.enoughSleep } ?? false
+        }.count
+        let hard = daysBefore.filter { (byDate[$0]?.strain ?? 0) >= HistoryPoster.hardStrain }
+
+        let shortNights: String? = switch short {
+        case 0: nil
+        case 1: "a short night"
+        default: "\(HistoryPoster.count(short).lowercased()) short nights"
+        }
+        let highStrain: String? = switch hard.count {
+        case 0: nil
+        case 1: "a high-strain \(HistoryPoster.fullWeekday(hard[0]))"
+        default: "\(HistoryPoster.count(hard.count).lowercased()) high-strain days"
+        }
+        let recent = [shortNights, highStrain].compactMap { $0 }
+        guard !recent.isEmpty else { return nil }
+        return "In the days before: \(recent.joined(separator: " and "))."
     }
 
     private static func sentence(_ metric: RecoveryMetric, _ baseline: MetricBaselineDTO) -> String? {
@@ -108,6 +150,42 @@ enum RecoveryPosterModel {
         guard days >= 2 else { return nil }
         let words = [2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six", 7: "Seven", 8: "Eight", 9: "Nine", 10: "Ten"]
         return "\(words[days] ?? "\(days)") days off your usual."
+    }
+}
+
+/// "What usually helps": HRV after nights of 7 hours or more against shorter
+/// ones, from the saved days. Nil under three nights of each, or when full
+/// nights don't come out at least 3 ms ahead.
+struct RecoveryHabit: Equatable {
+    let longNights: Int
+    let shortNights: Int
+    let longAverage: Int
+    let shortAverage: Int
+
+    static let minimumNights = 3
+    static let minimumGain = 3
+
+    init?(history: [ReadinessPoint]) {
+        var long: [Double] = []
+        var short: [Double] = []
+        for point in history {
+            guard let hours = point.sleepHours, let hrv = point.hrvMs else { continue }
+            if hours >= HistoryPoster.enoughSleep { long.append(hrv) } else { short.append(hrv) }
+        }
+        guard long.count >= Self.minimumNights, short.count >= Self.minimumNights,
+              let longMean = HistoryPoster.mean(long), let shortMean = HistoryPoster.mean(short)
+        else { return nil }
+        let (longAverage, shortAverage) = (Int(longMean.rounded()), Int(shortMean.rounded()))
+        guard longAverage - shortAverage >= Self.minimumGain else { return nil }
+        (self.longNights, self.shortNights) = (long.count, short.count)
+        (self.longAverage, self.shortAverage) = (longAverage, shortAverage)
+    }
+
+    var title: String { "One full night." }
+
+    var body: String {
+        "Your HRV has averaged \(longAverage) ms after \(longNights) nights of 7 hours or more, "
+            + "and \(shortAverage) ms after \(shortNights) shorter ones."
     }
 }
 

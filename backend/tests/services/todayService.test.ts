@@ -3,6 +3,7 @@ import {
   aggregateBodyDaily,
   localDateStart,
   countConsecutiveHighStrain,
+  historyDayInputs,
   parseRequestedDate,
   sleepBounds,
   sleepWindowForDate,
@@ -175,5 +176,42 @@ describe("localDateStart", () => {
     const end = new Date(localDateStart("2026-08-24", -240).getTime() + 24 * 60 * 60 * 1000);
     const workoutEndsAt = new Date("2026-08-25T00:11:00.000Z");
     expect(workoutEndsAt.getTime()).toBeLessThan(end.getTime());
+  });
+});
+
+describe("historyDayInputs", () => {
+  const at = (iso: string) => new Date(iso);
+
+  it("files the night before, the scored vitals and the local day's strain under each day", () => {
+    // EDT (−240): Oct 21 runs 04:00Z Oct 21 → 04:00Z Oct 22; its night ends at 16:00Z Oct 21.
+    // Vitals follow the scorer's UTC day, so the 01:00Z Oct 22 reading belongs to Oct 22.
+    const inputs = historyDayInputs(["2026-10-20", "2026-10-21"], {
+      sleep: [
+        { startAt: at("2026-10-21T03:00:00Z"), endAt: at("2026-10-21T07:00:00Z"), metadata: { stage: "core" } },
+        { startAt: at("2026-10-21T07:00:00Z"), endAt: at("2026-10-21T10:30:00Z"), metadata: { stage: "deep" } },
+      ],
+      hrv: [
+        { startAt: at("2026-10-21T09:00:00Z"), value: 44 },
+        { startAt: at("2026-10-21T12:00:00Z"), value: 41.26 },
+        // Evening of Oct 21 in EDT, but the scorer files it under Oct 22.
+        { startAt: at("2026-10-22T01:00:00Z"), value: 39 },
+        { startAt: at("2026-10-21T13:00:00Z"), value: null },
+      ],
+      restingHr: [{ startAt: at("2026-10-20T12:00:00Z"), value: 54 }],
+      workouts: [
+        { endAt: at("2026-10-21T22:00:00Z"), strain: 9.5 },
+        { endAt: at("2026-10-22T03:30:00Z"), strain: 6 },
+        { endAt: at("2026-10-22T05:00:00Z"), strain: 12 },
+      ],
+    }, -240);
+
+    expect(inputs.get("2026-10-21")).toEqual({ sleepHours: 7.5, hrvMs: 41.3, restingHrBpm: null, strain: 15.5 });
+    expect(inputs.get("2026-10-20")).toEqual({ sleepHours: null, hrvMs: null, restingHrBpm: 54, strain: 0 });
+  });
+
+  it("returns an entry for every requested day, even with no data", () => {
+    const inputs = historyDayInputs(["2026-10-01"], { sleep: [], hrv: [], restingHr: [], workouts: [] });
+    expect([...inputs.keys()]).toEqual(["2026-10-01"]);
+    expect(inputs.get("2026-10-01")).toEqual({ sleepHours: null, hrvMs: null, restingHrBpm: null, strain: 0 });
   });
 });

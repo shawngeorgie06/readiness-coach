@@ -40,9 +40,19 @@ const USUAL_VOLUME = String.raw`\s*of\s+(?:your\s+|the\s+)?(?:(?:usual|normal|ty
 const HIGH_RPE = String.raw`\brpe\s?(?:8|9|10)(?:\.\d+)?\b`;
 const RECOVER_WORDS = String.raw`\b(?:prs?|personal records?|hard|push|max(?:imal)?|all.out|hiit|sprints?|heavy|intervals?|tempo|threshold|races?|1rm|one.rep max|to failure|amrap|as many reps as)\b`;
 const MAINTAIN_WORDS = String.raw`\b(?:prs?|personal records?|max(?:imal)?|1rm|one.rep max|all.out|hard sessions?|heavy|to failure|amrap|as many reps as)\b`;
+// Advice that sets a ceiling and then says to go past it ("stay below 90%, then add weight to exceed that limit").
+// Only a phrase pointing back at a limit counts, so "don't exceed RPE 7" stays clean. An instruction to go past "it"
+// points back too ("use RPE 7 as your cap; go over it on working sets"). A named cap counts in any verb form ("try
+// exceeding that cap"), even in a warning like "exceeding that cap may hurt", since doubt errs toward the lock. For
+// "it" only the instruction form counts, so "pushing past it may aggravate the injury" stays clean.
+const EXCEED_TO = String.raw`(?:exceed(?:s|ed|ing)?|surpass(?:es|ed|ing)?|(?:go(?:es|ing)?|went|gone|push(?:es|ed|ing)?|get(?:s|ting)?|got)\s+(?:over|past|beyond|above))\s+(?:that|the|this|those|these|your)\s+(?:limits?|caps?|ceilings?)`;
+const EXCEED_IT = String.raw`(?:exceed|surpass|(?:go|push|get)\s+(?:over|past|beyond|above))\s+it`;
+const EXCEED_LIMIT = String.raw`\b(?:${EXCEED_TO}|${EXCEED_IT})\b`;
+// On maintain days the cap phrase comes first so "push past that cap" is read whole. On recover days "push" is itself
+// a keyword and is checked on its own, so a cap phrase can never clear it.
 const LOCK_PATTERNS: Record<Exclude<Decision, "push">, RegExp> = {
-  recover: new RegExp(`${PERCENT}|${HIGH_RPE}|${RECOVER_WORDS}`, "g"),
-  maintain: new RegExp(`${PERCENT}(?!${USUAL_VOLUME})|${HIGH_RPE}|${MAINTAIN_WORDS}`, "g"),
+  recover: new RegExp(`${PERCENT}|${HIGH_RPE}|${RECOVER_WORDS}|${EXCEED_LIMIT}`, "g"),
+  maintain: new RegExp(`${EXCEED_LIMIT}|${PERCENT}(?!${USUAL_VOLUME})|${HIGH_RPE}|${MAINTAIN_WORDS}`, "g"),
 };
 const NEGATOR = /\b(?:no|not|don[’']t|never|avoid|skip|without|instead of|rather than|below|under|less than)\b/g;
 const CLAUSE_BREAK = /[.;:!?,\n—–]|\s-\s/;
@@ -59,6 +69,22 @@ const VERB_FORMS = new Set(["sprint", "race", "push", "max", "hard", "pr"]);
 const COMPARATIVE = /^(?:below|under|less than)$/;
 const isLowCeiling = (keyword: string) => /^(?:rpe\s?8|\D?90\s?%)$/.test(keyword.trim());
 const TAIL_STOP = /\b(?:and|or|then)\b/;
+const EXCEED_PHRASE = new RegExp(`^${EXCEED_LIMIT}$`);
+const SENTENCE_END = /[.!?;\n]/;
+/** A negated cap phrase may end on a single scope of plain words ("during the last set"), with no punctuation to hide
+ *  an aside ("during warmups (working sets can be above it)")... */
+const EXCEED_SCOPE = /^(?:during|in|on|for|at|throughout|across|anywhere)(?:\s+[a-z0-9’']+){1,6}$/;
+/** ...that carves out no exception ("until the last set") and adds nothing after it ("during warmups and then add more"). */
+const EXCEED_EXCEPTION = /\b(?:until|till|unless|except|excepting|excluding|exclusive|save|outside|only|not|before|after|but|other|apart|aside|besides|and|or|then)\b/;
+
+/** Whatever follows a negated cap phrase in its sentence can grant what the warning withheld ("…, but go past it on working sets"). */
+function capHolds(sentenceRest: string): boolean {
+  // "Even" only widens the warning ("don't exceed that cap, even on the last set").
+  const rest = sentenceRest.replace(/^,?\s*even\s+/, "");
+  const words = rest.split(/\s+/).filter(Boolean);
+  if (words.every((word) => NEGATED_TAIL.has(word))) return true;
+  return EXCEED_SCOPE.test(rest) && !EXCEED_EXCEPTION.test(rest);
+}
 
 /**
  * A keyword is negated only when all of these hold, so doubt errs toward the lock:
@@ -68,10 +94,14 @@ const TAIL_STOP = /\b(?:and|or|then)\b/;
  * - the words between them fit "negator [verb] [verb] [article] [keyword and|or]* keyword", so the negator governs
  *   it ("skip heavy lifting", "don't go too hard", "avoid intervals and sprints"), not something else
  *   ("skip warmups and sprint", "do not stop at RPE 9", "avoid intervals and go hard");
- * - a keyword reached through a list is not a verb form ("skip the intervals and sprint" counts);
+ * - a keyword reached through a list is not a verb form or a cap phrase ("skip the intervals and sprint" and
+ *   "avoid PRs and exceed that cap" count);
  * - the rest of its clause, up to "and", "or" or "then", holds only other keywords or words like "work" or "today"
  *   ("don't push hard today"), so "don't go too hard on your 30-minute run" and "skip the AMRAP and PR today
- *   instead" still count.
+ *   instead" still count;
+ * - a cap phrase is negated directly, and the rest of its sentence is empty, words like "today", or one scope with no
+ *   exception ("don't exceed that limit during the last set"), so "until the last set", "…, but go past it" and
+ *   "during warmups and then add more" count. A warning naming two scopes counts too; doubt errs toward the lock.
  */
 function isNegated(locked: "recover" | "maintain", text: string, match: RegExpExecArray, keyword: RegExp): boolean {
   const clause = text.slice(0, match.index).split(CLAUSE_BREAK).pop() ?? "";
@@ -88,6 +118,9 @@ function isNegated(locked: "recover" | "maintain", text: string, match: RegExpEx
     list.length % 2 === 0 && list.every((word, n) => (n % 2 === 0 ? keyword.test(word) : word === "and" || word === "or"));
   const tail = text.slice(match.index + match[0].length).split(CLAUSE_BREAK)[0].split(TAIL_STOP)[0];
   const tailWords = tail.trim().split(/\s+/).filter(Boolean);
+  if (EXCEED_PHRASE.test(match[0].trim())) {
+    return governed && list.length === 0 && capHolds(text.slice(match.index + match[0].length).split(SENTENCE_END)[0].trim());
+  }
   if (!governed || (list.length > 0 && VERB_FORMS.has(match[0].trim()))) return false;
   return tailWords.every((word) => NEGATED_TAIL.has(word) || keyword.test(word));
 }

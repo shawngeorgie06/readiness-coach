@@ -107,6 +107,54 @@ describe("regexViolatesLock", () => {
     expect(regexViolatesLock("recover", "Test your 1RM today.")).toBe(true);
   });
 
+  it("flags advice that sets a ceiling and then says to go past it", () => {
+    expect(regexViolatesLock("maintain", "Stay below 90% and then add enough weight to exceed that limit.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Keep it under RPE 8, then push past that cap on the last set.")).toBe(true);
+    expect(regexViolatesLock("recover", "Walk, but go beyond your limit for the final mile.")).toBe(true);
+    // A list never covers a cap phrase, and a scope with an exception still allows going past it.
+    expect(regexViolatesLock("maintain", "Keep it under RPE 8. Avoid PRs and exceed that cap.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Don't exceed that limit until the last set.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Don't exceed that limit during warmups but go past it after.")).toBe(true);
+    for (const locked of ["maintain", "recover"] as const) {
+      expect(regexViolatesLock(locked, "Don't exceed that limit during warmups, but go past it on your working sets.")).toBe(true);
+      expect(regexViolatesLock(locked, "Don't exceed that limit during warmups and then feel free to add more.")).toBe(true);
+      expect(regexViolatesLock(locked, "Don't exceed that limit, but go past it on your working sets.")).toBe(true);
+      expect(regexViolatesLock(locked, "Don't push past that cap during warmups. Go past it on your working sets.")).toBe(true);
+      expect(regexViolatesLock(locked, "Don't push past that cap during warmups; go beyond it after.")).toBe(true);
+      expect(regexViolatesLock(locked, "Don't exceed that limit during warmups feel free to go past it on working sets.")).toBe(true);
+      expect(regexViolatesLock(locked, "Use RPE 7 as your cap. Don't push past it in warmups. You can go over it on your working sets.")).toBe(true);
+      expect(regexViolatesLock(locked, "Use RPE 7 as your cap. Don't exceed that limit during warmups (the cap doesn't apply on working sets).")).toBe(true);
+      expect(regexViolatesLock(locked, "Don't exceed that limit during warmups aside from the last set.")).toBe(true);
+      expect(regexViolatesLock(locked, "Don't exceed that cap during warmups excluding the final set.")).toBe(true);
+      expect(regexViolatesLock(locked, "Use RPE 7 as your cap. Try exceeding that cap on your final set.")).toBe(true);
+      expect(regexViolatesLock(locked, "Going past that limit is fine on your last set.")).toBe(true);
+      expect(regexViolatesLock(locked, "The final set exceeds that cap by design.")).toBe(true);
+    }
+  });
+
+  it("leaves a warning not to exceed a limit alone", () => {
+    // On a recover day "push" is a keyword in its own right, so a cap phrase never clears it.
+    expect(regexViolatesLock("recover", "Don't push past it in warmups (the cap doesn't apply on your working sets).")).toBe(true);
+    expect(regexViolatesLock("recover", "Don't push past that cap during the last set.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Keep sets moderate. Don't exceed that limit.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Don't exceed RPE 7 today.")).toBe(false);
+    expect(regexViolatesLock("recover", "Never go past your limit today; walk instead.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Don't exceed that limit during the last set.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Never go over your cap at any point in the session.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Don't push past that cap during the last set.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Don't exceed that cap, even on the last set.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Stop if your knee starts to hurt. Pushing past it may aggravate the injury.")).toBe(false);
+    // A named cap counts in any verb form, so this warning flags; doubt errs toward the lock.
+    expect(regexViolatesLock("maintain", "Stay at RPE 7. Exceeding that cap may aggravate your injury.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Don't exceed that limit today.")).toBe(false);
+    expect(regexViolatesLock("maintain", "If your knee twinges, stop and don't push past it.")).toBe(false);
+    // Two scopes read as a possible exception, so the guard leans toward the lock.
+    expect(regexViolatesLock("maintain", "Don't exceed that limit during warmups and working sets.")).toBe(true);
+    expect(regexViolatesLock("recover", "Push past that cap on the last set.")).toBe(true);
+    // Two negators still count: doubt errs toward the lock.
+    expect(regexViolatesLock("maintain", "Stay below 90% and don't exceed that limit.")).toBe(true);
+  });
+
   it("does not flag either locked directive", () => {
     expect(regexViolatesLock("recover", "Locked decision: RECOVER. Do not train hard today; walk, mobility, or full rest only.")).toBe(false);
     expect(regexViolatesLock("maintain", "Locked decision: MAINTAIN. No PRs or maximal work; cap intensity at RPE 7.")).toBe(false);
