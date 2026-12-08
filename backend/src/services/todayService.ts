@@ -357,11 +357,12 @@ export async function computeScore(
     }),
     prisma.healthSample.findMany({
       where: { userId, type: "hrv_sdnn", startAt: { gte: addDays(targetStart, -30), lt: targetEnd } },
-      orderBy: { startAt: "asc" },
+      // hkUuid breaks ties so History reports the same reading the score used.
+      orderBy: [{ startAt: "asc" }, { hkUuid: "asc" }],
     }),
     prisma.healthSample.findMany({
       where: { userId, type: "resting_heart_rate", startAt: { gte: addDays(targetStart, -30), lt: targetEnd } },
-      orderBy: { startAt: "asc" },
+      orderBy: [{ startAt: "asc" }, { hkUuid: "asc" }],
     }),
     prisma.healthSample.findMany({
       where: { userId, type: "heart_rate", startAt: { gte: sleepWindow.start, lt: sleepWindow.end } },
@@ -676,6 +677,8 @@ async function historyInputs(
         value: { not: null },
       },
       select: { type: true, startAt: true, value: true },
+      // Same order as the scorer, so a tie picks the same reading.
+      orderBy: [{ startAt: "asc" }, { hkUuid: "asc" }],
     }),
     prisma.workout.findMany({
       where: { userId, endAt: { gte: dayStart, lt: dayEnd } },

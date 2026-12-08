@@ -284,9 +284,9 @@ struct HistoryPoster: Equatable {
             )
         }
         // Earlier readings: before this week when the range is longer, else
-        // every reading before the latest.
-        let earlier = (split.before.isEmpty ? Array(hrv[..<latestIndex]) : split.before.map { $0.point?.hrvMs })
-            .compactMap { $0 }
+        // every reading before the latest. Never the latest itself.
+        let cutoff = split.before.isEmpty ? latestIndex : min(split.before.count, latestIndex)
+        let earlier = hrv[..<cutoff].compactMap { $0 }
         let caption: String
         if earlier.count >= 3, let usual = mean(earlier) {
             let change = latest - usual
@@ -324,8 +324,9 @@ struct HistoryPoster: Equatable {
         let caption: String
         switch (trainingDays, hard.count) {
         case (0, _):
-            value = "Rest"
-            caption = "No training this week"
+            // A workout without heart rate also scores zero, so this can't claim no training.
+            value = "None"
+            caption = "No workout strain this week"
         case (1, 0):
             value = "Light"
             caption = "One training day, not a hard one"
@@ -483,13 +484,16 @@ struct HistoryChartGeometry {
         return min(max(raw, 0), count - 1)
     }
 
-    /// The saved day nearest an x position; empty days pass to a neighbour.
+    /// The saved day whose mark is nearest an x position; empty days pass to
+    /// a neighbour, and an exact tie goes to the newer day.
     static func nearestPoint(atX x: CGFloat, poster: HistoryPoster, width: CGFloat) -> ReadinessPoint? {
-        let geometry = HistoryChartGeometry(poster: poster, size: CGSize(width: width, height: 1))
-        let target = geometry.slot(atX: x)
-        return poster.slots.enumerated()
-            .compactMap { index, slot in slot.point.map { (abs(index - target), $0) } }
-            .min { $0.0 < $1.0 }?.1
+        var nearest: (distance: CGFloat, point: ReadinessPoint)?
+        for (index, slot) in poster.slots.enumerated() {
+            guard let saved = slot.point else { continue }
+            let distance = abs(Self.x(index, width: width, count: poster.slots.count) - x)
+            if distance <= nearest?.distance ?? .infinity { nearest = (distance, saved) }
+        }
+        return nearest?.point
     }
 
     /// Indexes that get a date under the chart: every `stride` days from the

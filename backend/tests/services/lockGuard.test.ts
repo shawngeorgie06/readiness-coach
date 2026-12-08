@@ -123,6 +123,8 @@ describe("regexViolatesLock", () => {
       expect(regexViolatesLock(locked, "Don't push past that cap during warmups; go beyond it after.")).toBe(true);
       expect(regexViolatesLock(locked, "Don't exceed that limit during warmups feel free to go past it on working sets.")).toBe(true);
       expect(regexViolatesLock(locked, "Use RPE 7 as your cap. Don't push past it in warmups. You can go over it on your working sets.")).toBe(true);
+      expect(regexViolatesLock(locked, "Use RPE 7 as your cap. Don't exceed that limit during warmups (the cap doesn't apply on working sets).")).toBe(true);
+      expect(regexViolatesLock(locked, "Don't exceed that limit during warmups aside from the last set.")).toBe(true);
     }
   });
 
@@ -138,6 +140,7 @@ describe("regexViolatesLock", () => {
     expect(regexViolatesLock("maintain", "Don't push past that cap during the last set.")).toBe(false);
     expect(regexViolatesLock("maintain", "Don't exceed that cap, even on the last set.")).toBe(false);
     expect(regexViolatesLock("maintain", "Stop if your knee starts to hurt. Pushing past it may aggravate the injury.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Stay at RPE 7. Exceeding that cap may aggravate your injury.")).toBe(false);
     expect(regexViolatesLock("maintain", "Don't exceed that limit today.")).toBe(false);
     expect(regexViolatesLock("maintain", "If your knee twinges, stop and don't push past it.")).toBe(false);
     // Two scopes read as a possible exception, so the guard leans toward the lock.

@@ -134,6 +134,34 @@ final class PosterHistoryTests: XCTestCase {
         )
     }
 
+    func testHRVBaselineLeavesOutTheLatestReading() throws {
+        // No HRV this week; the latest reading (50) sits before it.
+        let readings: [Int: Double] = [5: 60, 6: 60, 7: 50]
+        let before = (1...7).map { n in point(day(n), 70, hrv: readings[n]) }
+        let week = (8...14).map { point(day($0), 70, hrv: nil) }
+        let poster = try XCTUnwrap(HistoryPoster(points: before + week, days: 14))
+        XCTAssertEqual(poster.inputs[0].value, "HRV 50 ms")
+        XCTAssertEqual(poster.inputs[0].caption, "Latest reading")
+    }
+
+    func testZeroStrainWeekDoesNotClaimNoTraining() throws {
+        let points = (1...3).map { point(day($0), 70, strain: 0) }
+        let poster = try XCTUnwrap(HistoryPoster(points: points, days: 7))
+        XCTAssertEqual(poster.inputs[2].value, "None")
+        XCTAssertEqual(poster.inputs[2].caption, "No workout strain this week")
+    }
+
+    func testTouchPicksTheNearerMarkAcrossAGap() throws {
+        let points = [point(day(1), 60), point(day(3), 80)]
+        let poster = try XCTUnwrap(HistoryPoster(points: points, days: 3))
+        let width: CGFloat = 30 + HistoryChartGeometry.inset + HistoryChartGeometry.labelLane
+        let geometry = HistoryChartGeometry(poster: poster, size: CGSize(width: width, height: 150))
+        // Inside the empty middle slot, right of centre: the newer day is closer.
+        XCTAssertEqual(HistoryChartGeometry.nearestPoint(atX: geometry.x(1) + 2, poster: poster, width: width)?.date, day(3))
+        XCTAssertEqual(HistoryChartGeometry.nearestPoint(atX: geometry.x(1) - 2, poster: poster, width: width)?.date, day(1))
+        XCTAssertEqual(HistoryChartGeometry.nearestPoint(atX: geometry.x(1), poster: poster, width: width)?.date, day(3))
+    }
+
     func testInputsWithoutReadingsSayWhatIsMissing() throws {
         let points = [point(day(1), 60, hours: nil, hrv: nil, strain: nil), point(day(2), 62, hours: nil, hrv: nil, strain: nil)]
         let poster = try XCTUnwrap(HistoryPoster(points: points, days: 7))

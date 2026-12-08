@@ -73,7 +73,7 @@ struct HistoryRangeToggle: View {
                         .padding(.vertical, 4)
                         .background(isOn ? Poster.onCobalt : Color.clear, in: Capsule())
                         .overlay(Capsule().strokeBorder(isOn ? Poster.onTomato : Poster.onCobalt, lineWidth: Poster.rule))
-                        .frame(minHeight: Space.target)
+                        .frame(minWidth: Space.target, minHeight: Space.target)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
