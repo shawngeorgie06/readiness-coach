@@ -41,13 +41,15 @@ const HIGH_RPE = String.raw`\brpe\s?(?:8|9|10)(?:\.\d+)?\b`;
 const RECOVER_WORDS = String.raw`\b(?:prs?|personal records?|hard|push|max(?:imal)?|all.out|hiit|sprints?|heavy|intervals?|tempo|threshold|races?|1rm|one.rep max|to failure|amrap|as many reps as)\b`;
 const MAINTAIN_WORDS = String.raw`\b(?:prs?|personal records?|max(?:imal)?|1rm|one.rep max|all.out|hard sessions?|heavy|to failure|amrap|as many reps as)\b`;
 // Advice that sets a ceiling and then says to go past it ("stay below 90%, then add weight to exceed that limit").
-// Only a phrase pointing back at a limit counts, so "don't exceed RPE 7" stays clean. "Go past it" points back too
-// ("stay under that cap during warmups, then go past it"); "go over it" is left out since it usually means "review it".
-const EXCEED_VERB = String.raw`exceed(?:s|ing)?|surpass(?:es|ing)?|(?:go(?:es|ing)?|push(?:es|ing)?|get(?:s|ting)?)\s+`;
-const EXCEED_LIMIT = String.raw`\b(?:(?:${EXCEED_VERB}(?:over|past|beyond|above))\s+(?:that|the|this|those|these|your)\s+(?:limits?|caps?|ceilings?)|(?:${EXCEED_VERB}(?:past|beyond|above))\s+it)\b`;
-// The cap phrase comes first so "push past that cap" matches whole, not as the keyword "push".
+// Only a phrase pointing back at a limit counts, so "don't exceed RPE 7" stays clean. An instruction to go past "it"
+// points back too ("use RPE 7 as your cap; go over it on working sets"), but "pushing past it may hurt" does not.
+const EXCEED_TO = String.raw`(?:exceed(?:s|ing)?|surpass(?:es|ing)?|(?:go(?:es|ing)?|push(?:es|ing)?|get(?:s|ting)?)\s+(?:over|past|beyond|above))\s+(?:that|the|this|those|these|your)\s+(?:limits?|caps?|ceilings?)`;
+const EXCEED_IT = String.raw`(?:exceed|surpass|(?:go|push|get)\s+(?:over|past|beyond|above))\s+it`;
+const EXCEED_LIMIT = String.raw`\b(?:${EXCEED_TO}|${EXCEED_IT})\b`;
+// On maintain days the cap phrase comes first so "push past that cap" is read whole. On recover days "push" is itself
+// a keyword and is checked on its own, so a cap phrase can never clear it.
 const LOCK_PATTERNS: Record<Exclude<Decision, "push">, RegExp> = {
-  recover: new RegExp(`${EXCEED_LIMIT}|${PERCENT}|${HIGH_RPE}|${RECOVER_WORDS}`, "g"),
+  recover: new RegExp(`${PERCENT}|${HIGH_RPE}|${RECOVER_WORDS}|${EXCEED_LIMIT}`, "g"),
   maintain: new RegExp(`${EXCEED_LIMIT}|${PERCENT}(?!${USUAL_VOLUME})|${HIGH_RPE}|${MAINTAIN_WORDS}`, "g"),
 };
 const NEGATOR = /\b(?:no|not|don[’']t|never|avoid|skip|without|instead of|rather than|below|under|less than)\b/g;
@@ -73,7 +75,9 @@ const EXCEED_SCOPE = /^(?:during|in|on|for|at|throughout|across|anywhere)\b/;
 const EXCEED_EXCEPTION = /\b(?:until|till|unless|except|before|after|but|other than|apart from|besides|and|or|then)\b|[,:—–]|\s-\s/;
 
 /** Whatever follows a negated cap phrase in its sentence can grant what the warning withheld ("…, but go past it on working sets"). */
-function capHolds(rest: string): boolean {
+function capHolds(sentenceRest: string): boolean {
+  // "Even" only widens the warning ("don't exceed that cap, even on the last set").
+  const rest = sentenceRest.replace(/^,?\s*even\s+/, "");
   const words = rest.split(/\s+/).filter(Boolean);
   if (words.every((word) => NEGATED_TAIL.has(word))) return true;
   return EXCEED_SCOPE.test(rest) && !EXCEED_EXCEPTION.test(rest);

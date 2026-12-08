@@ -122,16 +122,22 @@ describe("regexViolatesLock", () => {
       expect(regexViolatesLock(locked, "Don't push past that cap during warmups. Go past it on your working sets.")).toBe(true);
       expect(regexViolatesLock(locked, "Don't push past that cap during warmups; go beyond it after.")).toBe(true);
       expect(regexViolatesLock(locked, "Don't exceed that limit during warmups feel free to go past it on working sets.")).toBe(true);
+      expect(regexViolatesLock(locked, "Use RPE 7 as your cap. Don't push past it in warmups. You can go over it on your working sets.")).toBe(true);
     }
   });
 
   it("leaves a warning not to exceed a limit alone", () => {
+    // On a recover day "push" is a keyword in its own right, so a cap phrase never clears it.
+    expect(regexViolatesLock("recover", "Don't push past it in warmups (the cap doesn't apply on your working sets).")).toBe(true);
+    expect(regexViolatesLock("recover", "Don't push past that cap during the last set.")).toBe(true);
     expect(regexViolatesLock("maintain", "Keep sets moderate. Don't exceed that limit.")).toBe(false);
     expect(regexViolatesLock("maintain", "Don't exceed RPE 7 today.")).toBe(false);
     expect(regexViolatesLock("recover", "Never go past your limit today; walk instead.")).toBe(false);
     expect(regexViolatesLock("maintain", "Don't exceed that limit during the last set.")).toBe(false);
     expect(regexViolatesLock("maintain", "Never go over your cap at any point in the session.")).toBe(false);
-    expect(regexViolatesLock("recover", "Don't push past that cap during the last set.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Don't push past that cap during the last set.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Don't exceed that cap, even on the last set.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Stop if your knee starts to hurt. Pushing past it may aggravate the injury.")).toBe(false);
     expect(regexViolatesLock("maintain", "Don't exceed that limit today.")).toBe(false);
     expect(regexViolatesLock("maintain", "If your knee twinges, stop and don't push past it.")).toBe(false);
     // Two scopes read as a possible exception, so the guard leans toward the lock.
