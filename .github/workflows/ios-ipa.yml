@@ -44,6 +44,13 @@ jobs:
         run: |
           mkdir -p out/Payload
           cp -R build/Build/Products/Release-iphoneos/ReadinessCoach.app out/Payload/
+          # Ad-hoc sign with the app's entitlements. An unsigned app carries no
+          # entitlements, so Sideloadly would re-sign it without HealthKit.
+          codesign --force --sign - --timestamp=none \
+            --entitlements ios/ReadinessCoach.entitlements \
+            out/Payload/ReadinessCoach.app
+          codesign -d --entitlements - out/Payload/ReadinessCoach.app 2>/dev/null \
+            | grep -q com.apple.developer.healthkit
           cd out && zip -qry ReadinessCoach.ipa Payload
           version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Payload/ReadinessCoach.app/Info.plist)
           echo "name=ReadinessCoach-${version}-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
