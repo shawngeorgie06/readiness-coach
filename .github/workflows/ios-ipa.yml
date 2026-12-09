@@ -1,0 +1,55 @@
+name: iOS IPA
+
+# Builds an unsigned ReadinessCoach.ipa for sideloading with Sideloadly,
+# which signs it with your Apple ID at install time. See ios/README.md.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios-ipa.yml"
+  pull_request:
+    paths:
+      - ".github/workflows/ios-ipa.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ios-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # Secrets.swift is gitignored. Use the empty template so no API token is
+      # ever baked into a downloadable build; enter the token in the app.
+      - name: Add empty Secrets.swift
+        run: cp ios/Secrets.example.swift ios/ReadinessCoach/Secrets.swift
+
+      - name: Build unsigned app
+        run: |
+          xcodebuild -project ios/ReadinessCoach.xcodeproj \
+            -scheme ReadinessCoach -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package IPA
+        id: package
+        run: |
+          mkdir -p out/Payload
+          cp -R build/Build/Products/Release-iphoneos/ReadinessCoach.app out/Payload/
+          cd out && zip -qry ReadinessCoach.ipa Payload
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Payload/ReadinessCoach.app/Info.plist)
+          echo "name=ReadinessCoach-${version}-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: out/ReadinessCoach.ipa
+          retention-days: 30
