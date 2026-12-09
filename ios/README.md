@@ -39,6 +39,57 @@ open ios/ReadinessCoach.xcodeproj
 >
 > For the hosted API URL, see the [Vercel deployment guide](../docs/vercel-deploy.md).
 
+## Install with Sideloadly (no Xcode rebuilds)
+
+With a free Apple ID, apps installed from Xcode stop opening after 7 days.
+Sideloadly re-signs a prebuilt `.ipa` instead, and can refresh it
+automatically, so you only need a new build when the code changes.
+
+### Get the IPA
+
+The **iOS IPA** GitHub Actions workflow builds an unsigned
+`ReadinessCoach.ipa` on every push to `main` that touches `ios/`. To build
+one on demand, open **Actions → iOS IPA → Run workflow**. Download the
+`ReadinessCoach-<version>-<sha>` artifact from the run and unzip it to get
+`ReadinessCoach.ipa`. Artifacts are kept for 30 days.
+
+The CI build uses the empty `Secrets.example.swift`, so it contains no API
+token. Enter the token in the app under **Connect → Advanced**.
+
+### First install
+
+1. Install [Sideloadly](https://sideloadly.io) on your Mac or PC and connect
+   the iPhone with a cable. Trust the computer on the phone.
+2. Drag `ReadinessCoach.ipa` into Sideloadly and sign in with your Apple ID.
+3. Under **Advanced options**, keep the original bundle ID
+   (`com.readinesscoach.ReadinessCoach`). Changing it creates a separate app
+   that loses your saved token and settings.
+4. Click **Start**. On the iPhone, open **Settings → General → VPN & Device
+   Management**, then trust your Apple ID's developer profile.
+5. If you haven't already, turn on **Settings → Privacy & Security →
+   Developer Mode** and restart when asked.
+6. Open the app, connect to the API, and check that the Health permission
+   prompt appears.
+
+### Keep it from expiring
+
+Free signatures last 7 days. To refresh automatically:
+
+1. With the phone connected by cable, turn on Wi‑Fi sync. On a Mac, select the
+   iPhone in Finder and check **Show this iPhone when on Wi‑Fi**. On Windows,
+   open the iPhone in iTunes, go to **Summary**, and check **Sync with this
+   iPhone over Wi‑Fi**.
+2. Right-click the app in Sideloadly's log or app list and enable
+   **automatic refresh**. Keep Sideloadly's background daemon running.
+3. The computer has to be on and on the same Wi‑Fi as the phone at least once
+   every few days.
+
+To update, install the new `.ipa` over the old one with the same Apple ID and
+bundle ID. HealthKit permissions, settings, and the Keychain token survive
+both updates and refreshes.
+
+Free Apple IDs allow 3 sideloaded apps at a time and 10 new app IDs per 7 days.
+
 ## Regenerate the project (optional / older Xcode)
 
 ```bash
@@ -90,7 +141,8 @@ xcodebuild -project ios/ReadinessCoach.xcodeproj \
 Replace the destination with an installed iPhone simulator. Keep ad-hoc signing
 enabled because the sync tests use the Keychain. The test host skips live
 HealthKit, network, and notification startup. The suite needs no backend.
-GitHub CI runs the backend and web checks. Run iOS tests locally.
+GitHub CI runs the backend and web checks and builds the sideloadable IPA.
+Run iOS tests locally.
 
 ## Verify a changed build
 
