@@ -75,8 +75,10 @@ token. Enter the token in the app under **Connect → Advanced**.
 
 Free signatures last 7 days. To refresh automatically:
 
-1. In Sideloadly, turn on Wi‑Fi sync for the device. This works only while the
-   phone is connected by cable.
+1. With the phone connected by cable, turn on Wi‑Fi sync. On a Mac, select the
+   iPhone in Finder and check **Show this iPhone when on Wi‑Fi**. On Windows,
+   open the iPhone in iTunes, go to **Summary**, and check **Sync with this
+   iPhone over Wi‑Fi**.
 2. Right-click the app in Sideloadly's log or app list and enable
    **automatic refresh**. Keep Sideloadly's background daemon running.
 3. The computer has to be on and on the same Wi‑Fi as the phone at least once
