@@ -42,13 +42,13 @@ npx prisma migrate deploy && npm run seed:demo
 echo "$API_TOKEN"; npm run dev        # leave running; use another shell for the requests
 ```
 
+Wait until this server prints `readiness-coach API on :4010`. If it reports `EADDRINUSE` instead, another process owns the port. Stop that one if it is yours, or use another `PORT` here and in the sections below. Then:
+
 ```bash
 TOKEN="local-verify-${PGTMP##*.}"
 curl -s http://127.0.0.1:4010/                       # {"ok":true,...}
 curl -sf -H "Authorization: Bearer $TOKEN" http://127.0.0.1:4010/v1/today
 ```
-
-If the second request fails, read the server's output: another process may own port 4010. Stop it if it is yours, or use another `PORT` here and in the sections below.
 
 Call the endpoint you changed and read the body, not only the status. Without a token, every `/v1` endpoint except `POST /v1/auth/apple` must return 401. The shared token always acts as `API_TOKEN_USER_ID`, and the server ignores any `userId` in the request.
 
@@ -79,21 +79,21 @@ Use a new simulator. An existing one can hold a real sign-in, and the app syncs 
 if ! cmp -s ios/Secrets.example.swift ios/ReadinessCoach/Secrets.swift; then
   echo "STOP: Secrets.swift is not the example"
 elif SIM="$(xcrun simctl create "Readiness Verify" "iPhone 17 Pro")"; then     # or another installed device type
-  echo "$SIM"
+  DERIVED="$(mktemp -d /tmp/readiness-verify.XXXX)"; echo "$SIM $DERIVED"     # new each time, so no old build is used
   xcodebuild test -quiet -project ios/ReadinessCoach.xcodeproj -scheme ReadinessCoach \
     -configuration Debug -sdk iphonesimulator -destination "id=$SIM" \
-    -derivedDataPath /tmp/readiness-verify CODE_SIGN_IDENTITY=-
+    -derivedDataPath "$DERIVED" CODE_SIGN_IDENTITY=-
 fi
 ```
 
 Keep ad-hoc signing on: the sync tests use the Keychain.
 
-To use the app, set its address before the first launch, because the built-in one is the live server. In a new shell, set `SIM` to the printed id first:
+To use the app, set its address before the first launch, because the built-in one is the live server. In a new shell, set `SIM` and `DERIVED` to the printed values first:
 
 ```bash
 APP=com.readinesscoach.ReadinessCoach
 xcrun simctl boot "$SIM" 2>/dev/null; xcrun simctl bootstatus "$SIM"
-xcrun simctl install "$SIM" /tmp/readiness-verify/Build/Products/Debug-iphonesimulator/ReadinessCoach.app
+xcrun simctl install "$SIM" "$DERIVED/Build/Products/Debug-iphonesimulator/ReadinessCoach.app"
 xcrun simctl spawn "$SIM" defaults write $APP apiBaseURL http://127.0.0.1:4010
 xcrun simctl spawn "$SIM" defaults write $APP userId user_1
 ```
@@ -117,7 +117,7 @@ xcrun simctl spawn "$SIM" defaults write $APP userId fixture-user
 xcrun simctl launch "$SIM" $APP
 ```
 
-Stop the running app before installing a new build, or you will be looking at the old one. HealthKit reads need a signed build on a real iPhone. When finished, run `xcrun simctl delete "$SIM"`.
+Stop the running app before installing a new build, or you will be looking at the old one. HealthKit reads need a signed build on a real iPhone. When finished, run `xcrun simctl delete "$SIM"` and delete the `$DERIVED` folder.
 
 ## Report
 
