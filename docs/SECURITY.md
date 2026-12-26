@@ -12,22 +12,23 @@ This is a personal app: one owner's health data, one API on the public internet.
 | Threat | Defence that must stay |
 | --- | --- |
 | Someone on the internet calls the API | Every `/v1` data route needs a session or the API token |
-| A caller asks for another user's data | The user comes from the token. A user id sent by the client is ignored |
-| Another website uses the API from a browser | CORS denies by default |
-| Floods and huge uploads | Rate limit and body-size limits. On Vercel the limit counts per running instance, so it slows abuse but does not cap spending |
-| A question talks the coach out of the decision | `lockGuard.ts` checks each answer, and doubt keeps the locked decision |
+| A caller asks for another user's data | On data routes the user comes from the token, and a user id sent by the client is ignored. Apple sign-in is the exception: with the shared API token it can link an existing account that has no Apple sign-in yet |
+| Another website reads the API from a browser | CORS allows no other site by default, so the browser hides the reply. It does not block the request; the token does |
+| Floods and huge uploads | Rate limit and body-size limits. On Vercel the rate limit counts per running instance, so it slows abuse but does not cap spending. Bodies are read before the rate limit and sign-in check, and `/v1/sync` accepts up to 50 MB, so a stranger can make the server read one |
+| A question talks the coach out of the decision | On Maintain and Recover days, `lockGuard.ts` checks each chat answer. If its classifier is unsure or unavailable, a keyword check decides, and it can miss things: "Go cycling for 45 minutes" passes on a Recover day |
 | A lost or backed-up phone | The token is in the Keychain. The saved copy of data is encrypted while locked and left out of backups |
-| Details leak through errors or caches | Server errors are generic, and `/v1` reads are `private, no-store` |
+| Details leak through errors or caches | Server errors are generic, and signed-in `/v1` reads are `private, no-store` |
 
 ## Accepted risks
 
-- The shared API token works until it is changed, and always acts as one fixed user.
-- Coach questions, with the health context they need, go to the configured model provider.
+- The shared API token works until it is changed. It reads and writes one fixed user's data, and can also claim an unlinked account during Apple sign-in, so treat it as a master key.
+- Anyone with an Apple account can sign in and get their own empty account.
+- Coach questions, with the health context they need, go to the configured model provider. If `TYPESAFE_API_KEY` is set, coach answers, which can contain health data, also go to the TypeSafe classifier.
 
 ## Rules
 
 - Model and classifier keys stay on the backend, never in the app or the web build.
-- The web dashboard's `VITE_API_TOKEN` ends up in its public JavaScript. Run it locally or behind private access only.
+- The web dashboard's `VITE_API_TOKEN` ends up in its public JavaScript. Run the dashboard locally only. To host it, first move the token behind a server so the browser never receives it.
 - Do not log health values, coach text or tokens.
 - Integration tests clear their database, so its name must end in `_test`. Never point them at the live one.
 - Ask the owner before changing sign-in, adding a service that receives health data, or running a migration that deletes data.
