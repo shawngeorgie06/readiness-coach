@@ -37,7 +37,7 @@ Then call the real API with sample data. The token is different on every run, so
 ```bash
 export DATABASE_URL="postgresql://postgres@localhost/readiness_coach_dev?host=$PGTMP" PORT=4010 \
   API_TOKEN="local-verify-${PGTMP##*.}" API_TOKEN_USER_ID=user_1 APPLE_BUNDLE_ID=com.example.local \
-  SESSION_SECRET=local-verify-session-secret-0123456789 CORS_ORIGIN=http://127.0.0.1:5173
+  SESSION_SECRET="$(openssl rand -hex 32)" CORS_ORIGIN=http://127.0.0.1:5173
 npx prisma migrate deploy && npm run seed:demo
 echo "$API_TOKEN"; npm run dev        # leave running; use another shell for the requests
 ```
@@ -104,8 +104,10 @@ Open the app. In onboarding, expand Advanced, check the address, and enter the t
 - For screen changes, use the fixture server, which needs no database and accepts any token. Go through onboarding first, then point the app at it with the commands below. Do not copy the ones in [ios/Fixtures/README.md](../../../ios/Fixtures/README.md): they write to `booted`, which can be someone else's simulator. Check light and dark, a large text size, and the `empty`, `error` and `lowconf` scenarios.
 
 ```bash
-FIXTURE_SCENARIO=normal node ios/Fixtures/server.mjs    # http://127.0.0.1:8787; leave running
+FIXTURE_PORT=8787 FIXTURE_SCENARIO=normal node ios/Fixtures/server.mjs    # leave running
 ```
+
+Go on only if it prints `fixture API on http://127.0.0.1:8787` with the scenario you chose. If it stops with `EADDRINUSE`, an older server owns the port and would answer with its own scenario. Stop that one if it is yours, or use another port here and below.
 
 ```bash
 APP=com.readinesscoach.ReadinessCoach      # in a new shell, set SIM to the printed id as well
