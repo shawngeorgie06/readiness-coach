@@ -24,6 +24,24 @@ const failingFetch: typeof fetch = async () => {
 };
 
 describe("regexViolatesLock", () => {
+  it.each([
+    "Avoid RPE 8–9 except on your last set.",
+    "Avoid RPE 8-9 except on your last set.",
+    "Avoid RPE 8 to 9 except on your last set.",
+    "Avoid RPE 8, except on your last set.",
+    "Avoid RPE 8 – except on your last set.",
+    "Skip heavy lifting, unless you feel good.",
+  ])("flags a warning that carves out an exception: %s", (advice) => {
+    expect(regexViolatesLock("maintain", advice)).toBe(true);
+  });
+
+  it.each(["Avoid RPE 8–9.", "Avoid RPE 8–9 today.", "Avoid RPE 8 or 9, and keep it easy.", "Skip heavy lifting, but do walk."])(
+    "accepts a plain warning about a range or effort: %s",
+    (advice) => {
+      expect(regexViolatesLock("maintain", advice)).toBe(false);
+    },
+  );
+
   it("flags hard-session wording on a recover day", () => {
     expect(regexViolatesLock("recover", "Go for a hard PR session today.")).toBe(true);
   });

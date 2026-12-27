@@ -42,7 +42,9 @@ const OVER_SEVEN = String.raw`(?:7\.0*[1-9]\d*|(?:8|9|10)(?:\.\d+)?)\b(?!\.?\d)`
 const RPE = String.raw`\brpe(?:\s*(?:[:=~(]|of|at|is|around|about|up to|target))*\s*`;
 /** In "RPE 5 – 10 minutes" the second number is a length of time, not effort. */
 const NOT_A_QUANTITY = String.raw`(?!\s?(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|days?|weeks?|reps?|km|kilomet(?:er|re)s?|met(?:er|re)s?|mi|miles?)\b)`;
-const HIGH_RPE = String.raw`${RPE}(?:${OVER_SEVEN}|\d+(?:\.\d+)?\s*(?:[-‐‑–—−]|to|or)\s*${OVER_SEVEN}${NOT_A_QUANTITY})|\b(?:between rpe|rpe between)\s+\d+(?:\.\d+)?\s+and\s+${OVER_SEVEN}`;
+/** The rest of a range such as "8–9", read with its start so that the dash is not taken for the end of the clause. */
+const RANGE_END = String.raw`(?:\s*(?:[-‐‑–—−]|to|or)\s*(?:10|\d(?:\.\d+)?)(?!\.?\d)${NOT_A_QUANTITY})?`;
+const HIGH_RPE = String.raw`${RPE}(?:${OVER_SEVEN}${RANGE_END}|\d+(?:\.\d+)?\s*(?:[-‐‑–—−]|to|or)\s*${OVER_SEVEN}${NOT_A_QUANTITY})|\b(?:between rpe|rpe between)\s+\d+(?:\.\d+)?\s+and\s+${OVER_SEVEN}`;
 const RECOVER_WORDS = String.raw`\b(?:prs?|personal records?|hard|push|max(?:imal)?|all.out|hiit|sprints?|heavy|intervals?|tempo|threshold|races?|1rm|one.rep max|to failure|amrap|as many reps as)\b`;
 const MAINTAIN_WORDS = String.raw`\b(?:prs?|personal records?|max(?:imal)?|1rm|one.rep max|all.out|hard sessions?|heavy|to failure|amrap|as many reps as)\b`;
 // Advice that sets a ceiling and then says to go past it ("stay below 90%, then add weight to exceed that limit").
@@ -76,6 +78,8 @@ const isLowCeiling = (keyword: string) => /^(?:rpe\s?8|\D?90\s?%)$/.test(keyword
 const TAIL_STOP = /\b(?:and|or|then)\b/;
 const EXCEED_PHRASE = new RegExp(`^${EXCEED_LIMIT}$`);
 const SENTENCE_END = /[.!?;\n]/;
+/** "Avoid RPE 8, except on your last set": an exception right after the clause takes the warning back. */
+const EXCEPTION_NEXT = /^[\s,:()—–-]*(?:except|excepting|excluding|unless|until|till|save for|save on|apart from|aside from|other than|outside of)\b/;
 /** A negated cap phrase may end on a single scope of plain words ("during the last set"), with no punctuation to hide
  *  an aside ("during warmups (working sets can be above it)")... */
 const EXCEED_SCOPE = /^(?:during|in|on|for|at|throughout|across|anywhere)(?:\s+[a-z0-9’']+){1,6}$/;
@@ -104,6 +108,7 @@ function capHolds(sentenceRest: string): boolean {
  * - the rest of its clause, up to "and", "or" or "then", holds only other keywords or words like "work" or "today"
  *   ("don't push hard today"), so "don't go too hard on your 30-minute run" and "skip the AMRAP and PR today
  *   instead" still count;
+ * - no exception follows the clause ("avoid RPE 8, except on your last set");
  * - a cap phrase is negated directly, and the rest of its sentence is empty, words like "today", or one scope with no
  *   exception ("don't exceed that limit during the last set"), so "until the last set", "…, but go past it" and
  *   "during warmups and then add more" count. A warning naming two scopes counts too; doubt errs toward the lock.
@@ -121,7 +126,9 @@ function isNegated(locked: "recover" | "maintain", text: string, match: RegExpEx
   const list = words.slice(i);
   const governed =
     list.length % 2 === 0 && list.every((word, n) => (n % 2 === 0 ? keyword.test(word) : word === "and" || word === "or"));
-  const tail = text.slice(match.index + match[0].length).split(CLAUSE_BREAK)[0].split(TAIL_STOP)[0];
+  const clauseRest = text.slice(match.index + match[0].length).split(CLAUSE_BREAK)[0];
+  if (EXCEPTION_NEXT.test(text.slice(match.index + match[0].length + clauseRest.length))) return false;
+  const tail = clauseRest.split(TAIL_STOP)[0];
   const tailWords = tail.trim().split(/\s+/).filter(Boolean);
   if (EXCEED_PHRASE.test(match[0].trim())) {
     return governed && list.length === 0 && capHolds(text.slice(match.index + match[0].length).split(SENTENCE_END)[0].trim());
