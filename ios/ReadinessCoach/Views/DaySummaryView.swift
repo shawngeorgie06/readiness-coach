@@ -11,6 +11,9 @@ struct DaySummary: Hashable, Identifiable {
     let sleep: Double
     let load: Double
     let calibrating: Bool
+    /// Why a day that scored Push was held at Maintain; nil when no missing
+    /// recovery reading held it.
+    let missingReadingNote: String?
 
     var id: String { date }
 
@@ -22,6 +25,21 @@ struct DaySummary: Hashable, Identifiable {
         sleep = point.sleepScore
         load = point.loadScore
         calibrating = point.calibrating
+        missingReadingNote = Self.missingReadingNote(point)
+    }
+
+    private static func missingReadingNote(_ point: ReadinessPoint) -> String? {
+        // A response without strain is from before the server sent readings, so
+        // nil there doesn't mean the reading was missing.
+        guard point.decision == .maintain, point.readiness >= 75, point.strain != nil else { return nil }
+        let missing = [point.hrvMs == nil ? "HRV" : nil, point.restingHrBpm == nil ? "resting pulse" : nil].compactMap { $0 }
+        return missing.isEmpty ? nil : "No \(missing.joined(separator: " or ")) reading for this day, so it couldn't be Push"
+    }
+
+    /// The lines under the score: what held the call back that day.
+    var note: String? {
+        let lines = [missingReadingNote, calibrating ? "Calibrating — your baseline was still forming" : nil].compactMap { $0 }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
     func score(_ pillar: Pillar) -> Double {
@@ -40,6 +58,7 @@ struct DaySummary: Hashable, Identifiable {
 
     var accessibilityLabel: String {
         var label = "\(dayText). Readiness \(Int(readiness.rounded())) of 100. Decision: \(decision.title)."
+        if let missingReadingNote { label += " \(missingReadingNote)." }
         if calibrating { label += " Calibrating; your baseline was still forming." }
         return label
     }
@@ -63,8 +82,8 @@ struct DaySummaryView: View {
                     verdict: summary.decision.title,
                     verdictColor: summary.verdictBand.color,
                     meaning: "Readiness · the call for this day",
-                    note: summary.calibrating ? "Calibrating — your baseline was still forming" : nil,
-                    noteSystemImage: "hourglass",
+                    note: summary.note,
+                    noteSystemImage: summary.missingReadingNote == nil ? "hourglass" : "waveform.path.ecg",
                     accessibilityLabel: summary.accessibilityLabel
                 )
 
