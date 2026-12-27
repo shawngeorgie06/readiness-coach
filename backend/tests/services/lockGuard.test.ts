@@ -53,6 +53,40 @@ describe("regexViolatesLock", () => {
     expect(regexViolatesLock("maintain", advice)).toBe(false);
   });
 
+  it.each([
+    "Avoid RPE 8–9. Keep the final set at an 8 — 10 reps total.",
+    "Avoid RPE 8–9. Keep the final set at an 8 – 10 reps total.",
+    "Avoid RPE 8–9. Keep the final set at an 8 - 10 reps total.",
+    "Avoid RPE 8, and 9 is fine on the last set.",
+    "Avoid RPE 8, 9, except on your last set.",
+    "Avoid RPE 8 and 9. Finish at 10.",
+    "Avoid RPE 8–9. Take your sets of 5 to 10.",
+    "Avoid RPE 8–9. Take all 3 sets of 5 to 10.",
+    "Avoid RPE 8–9. Take the last set to 8 in the morning.",
+  ])("reads an unclear number after a warning as effort: %s", (advice) => {
+    expect(regexViolatesLock("maintain", advice)).toBe(true);
+  });
+
+  it.each([
+    "Avoid RPE 8 and 9.",
+    "Avoid RPE 8, 9, or 10 today.",
+    "Avoid RPE 8 and 9, and keep it easy.",
+    "Avoid RPE 8–9. Do 3 sets of 8 to 10.",
+    "Avoid RPE 8–9. Do an 8- to 10-minute warm-up.",
+    "Avoid RPE 8–9. Start at 8 in the morning.",
+    "Avoid RPE 8–9. Be in bed by 10 at night.",
+  ])("reads an ordinary list, range or time after a warning as such: %s", (advice) => {
+    expect(regexViolatesLock("maintain", advice)).toBe(false);
+  });
+
+  it.each(["8", "8,", "8 ", "8.", "8 to ", "8, 9, ", "8x", "8 sets of "])("stays fast on a long run of %j", (piece) => {
+    const advice = `Avoid RPE 8. ${piece.repeat(Math.ceil(32_000 / piece.length))}`;
+    const started = performance.now();
+    regexViolatesLock("maintain", advice);
+    regexViolatesLock("maintain", advice.replace(". ", " "));
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   it("flags hard-session wording on a recover day", () => {
     expect(regexViolatesLock("recover", "Go for a hard PR session today.")).toBe(true);
   });
