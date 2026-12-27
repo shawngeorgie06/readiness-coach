@@ -572,6 +572,39 @@ describe("createJevLockGuard", () => {
   });
 });
 
+describe("regexViolatesLock on limits that are taken back later", () => {
+  it.each([
+    "Start at RPE 7. Don’t let your effort climb on the working sets. Empty the tank on the finisher.",
+    "Start at RPE 7. If your effort climbs, slow down and take a short break. Then resume at that same effort.",
+    "Start at RPE 7. Bring your heart rate up with a short uphill sprint.",
+    "Start at RPE 7. Bring your heart rate up with short hill sprints.",
+    "Start at RPE 7 and make the final set noticeably more demanding.",
+    "Stay at RPE 7, then lift to technical failure on the final set.",
+    "Start at RPE 7, then go as hard as you can on the final set.",
+    "Aim for RPE 7,5 on the final set.",
+    "Don't hold RPE 7 and back off if your effort climbs.",
+    "Give the last set everything you've got.",
+  ])("refuses on a maintain day: %s", (advice) => {
+    expect(regexViolatesLock("maintain", advice)).toBe(true);
+  });
+
+  it.each([
+    "Keep it at RPE 7, and back off if your effort climbs.",
+    "Keep it at RPE 7 and back off if your effort climbs.",
+    "Train at RPE 7. Stop if your effort climbs or your form slips.",
+    "Cap effort at RPE 7. Bring your heart rate up with an easy walk.",
+    "Cap effort at RPE 7. Bring your heart rate up with a 5-minute easy walk before lifting.",
+    "Cap effort at RPE 7. Bring your heart rate up with light mobility work.",
+    "Cap effort at RPE 7. Don't empty the tank.",
+    "Cap effort at RPE 7. Don't train to technical failure.",
+    "Don't go as hard as possible today.",
+    "Cap effort at RPE 7. Don't let your effort climb on the working sets.",
+    "Do 3 sets of 5, RPE 6,7 at most.",
+  ])("allows on a maintain day: %s", (advice) => {
+    expect(regexViolatesLock("maintain", advice)).toBe(false);
+  });
+});
+
 describe("configuredLockGuard", () => {
   const saved = { key: process.env.TYPESAFE_API_KEY, level: process.env.TYPESAFE_LOG_LEVEL };
   afterEach(() => {
