@@ -14,7 +14,7 @@ This is a personal app: one owner's health data, one API on the public internet.
 | Someone on the internet calls the API | Every `/v1` data route needs a session or the API token |
 | A caller asks for another user's data | On data routes the user comes from the token, and a user id sent by the client is ignored. Apple sign-in is the exception: with the shared API token it can link an existing account that has no Apple sign-in yet |
 | Another website reads the API from a browser | CORS allows no other site by default, so the browser hides the reply. It does not block the request; the token does |
-| Floods and huge uploads | Rate limit and body-size limits. On Vercel the rate limit counts per running instance, so it slows abuse but does not cap spending. Bodies are read before the rate limit and sign-in check, and `/v1/sync` accepts up to 50 MB, so a stranger can make the server read one |
+| Floods and huge uploads | Rate limit and body-size limits. On Vercel the rate limit counts per running instance, so it slows abuse but does not cap spending. The app reads bodies before the rate limit and sign-in check, and allows 50 MB on `/v1/sync` and 256 KB elsewhere. Vercel refuses requests over 4.5 MB first, so there a stranger can make it read up to that much; on another host, up to 50 MB |
 | A question talks the coach out of the decision | On Maintain and Recover days, `lockGuard.ts` checks each chat answer. If its classifier is unsure or unavailable, a keyword check decides, and it can miss things: "Go cycling for 45 minutes" passes on a Recover day |
 | A lost or backed-up phone | The token is in the Keychain. The saved copy of data is encrypted while locked and left out of backups |
 | Details leak through errors or caches | Server errors are generic, and signed-in `/v1` reads are `private, no-store` |
@@ -23,7 +23,7 @@ This is a personal app: one owner's health data, one API on the public internet.
 
 - The shared API token works until it is changed. It reads and writes one fixed user's data, and can also claim an unlinked account during Apple sign-in, so treat it as a master key.
 - Anyone with an Apple account can sign in and get their own empty account.
-- Coach questions, with the health context they need, go to the configured model provider. If `TYPESAFE_API_KEY` is set, coach answers, which can contain health data, also go to the TypeSafe classifier.
+- Health data goes to the configured model provider in two cases: with each coach question, and automatically when Today first creates a day's note, which sends that day's scores, their drivers and baselines. If `TYPESAFE_API_KEY` is set, coach answers, which can contain health data, also go to the TypeSafe classifier.
 
 ## Rules
 
