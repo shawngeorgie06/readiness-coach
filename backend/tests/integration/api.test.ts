@@ -222,7 +222,7 @@ describe("backend API integration", () => {
     // A note saved while something else decided Maintain is rewritten to name the missing reading.
     const where = { userId_date: { userId: syncPayload.userId, date: new Date(`${date}T00:00:00.000Z`) } };
     const { noteJson } = await prisma.advisorNote.findUniqueOrThrow({ where });
-    await prisma.advisorNote.update({ where, data: { noteJson: { ...(noteJson as object), why: ["Old reason"], overrides: [] } } });
+    await prisma.advisorNote.update({ where, data: { noteJson: { ...(noteJson as object), why: ["Old reason"], basis: [`missing:${missing}`] } } });
     const reread = (await request(app).get(`/v1/today?date=${date}`).set("Authorization", authorization).expect(200)).body;
     expect(reread.advisor.why).toEqual(early.advisor.why);
 
@@ -233,6 +233,22 @@ describe("backend API integration", () => {
 
     const complete = await readAfterSync(strong);
     expect(complete).toMatchObject({ decision: "push", missing: [], overridesApplied: [], advisor: { decision: "push" } });
+  });
+
+  it("stops saying a reading is missing once it arrives, even while the other still is", async () => {
+    const whyAfterSync = async (left: string[]) => {
+      const samples = syncPayload.samples.filter((sample) => !left.includes(sample.hkUuid));
+      await request(app).post("/v1/sync").set("Authorization", authorization).send({ ...syncPayload, samples }).expect(200);
+      const { body } = await request(app).get(`/v1/today?date=${date}`).set("Authorization", authorization).expect(200);
+      expect(body.decision).toBe("maintain");
+      return body.advisor.why.join("\n");
+    };
+
+    const hrvMissing = "No heart-rate variability was recorded";
+    expect(await whyAfterSync(["hrv-current", "rhr-current"])).toContain(hrvMissing);
+    const partial = await whyAfterSync(["rhr-current"]);
+    expect(partial).not.toContain(hrvMissing);
+    expect(partial).toContain("A recovery reading is missing");
   });
 
   it("scores a saved day again when missing HRV was counted as zero", async () => {
@@ -297,7 +313,7 @@ describe("backend API integration", () => {
     expect(refreshed).toMatchObject({ decision, source: "template" });
     expect(refreshed.why).not.toContain("HRV 0ms");
 
-    await prisma.advisorNote.update({ where, data: { decision, noteJson: { ...noteJson, prescription: "Rest", wordingVersion: 3 }, source: "llm" } });
+    await prisma.advisorNote.update({ where, data: { decision, noteJson: { ...noteJson, prescription: "Rest", wordingVersion: 3, basis: [] }, source: "llm" } });
     expect((await read()).advisor).toEqual({ decision: "recover", why: ["HRV 0ms"], prescription: "Rest", ifIgnored: "Nothing", source: "llm" });
   });
 
