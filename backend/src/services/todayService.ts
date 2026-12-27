@@ -330,6 +330,11 @@ async function daysOfHistory(userId: string, date: Date): Promise<number> {
   return first == null ? 0 : Math.max(1, Math.floor((date.getTime() - first.getTime()) / DAY_MS) + 1);
 }
 
+/** The night's window is still open and holds no real sleep yet. */
+function nightIsPending(windowEnd: Date, durationHours: number): boolean {
+  return Date.now() < windowEnd.getTime() && durationHours < 1;
+}
+
 /** Deterministic score for a date: compute, persist the DailyScore, and return the response minus the advisor note. */
 export async function computeScore(
   userId: string,
@@ -385,8 +390,7 @@ export async function computeScore(
   // hasn't ended) and no real sleep has landed in it, fall back to the previous
   // completed night so the score reflects a real night, and flag it so the
   // client shows "Haven't slept yet" for the sleep tile instead of ~0h.
-  const nightInProgress = Date.now() < sleepWindow.end.getTime();
-  if (allowPendingFallback && nightInProgress && lastNight.durationHours < 1) {
+  if (allowPendingFallback && nightIsPending(sleepWindow.end, lastNight.durationHours)) {
     const previousDate = addDays(targetStart, -1).toISOString().slice(0, 10);
     const previous = await computeScore(userId, previousDate, tzOffsetMinutes, false);
     return { ...previous, sleepPending: true };
@@ -408,10 +412,8 @@ export async function computeScore(
     .map((sample) => sample.value)
     .filter((value): value is number => value != null);
 
-  const hrv = currentHrv ?? 0;
-  const hrvBaseline = hrvHistory.length > 0 ? average(hrvHistory, hrv || 1) : Math.max(hrv, 1);
-  const rhr = currentRhr ?? average(rhrHistory, 60);
-  const rhrBaseline = rhrHistory.length > 0 ? average(rhrHistory, rhr) : rhr;
+  const hrvBaseline = hrvHistory.length > 0 ? average(hrvHistory, 0) : null;
+  const rhrBaseline = average(rhrHistory, currentRhr ?? 60);
   const overnightHr = average(hrSamples.map((sample) => sample.value), Number.NaN);
 
   const strain28d = dailyStrain(workouts, addDays(targetStart, -28), 28);
@@ -427,7 +429,7 @@ export async function computeScore(
     });
   const baselines = buildBaselines({
     hrvToday: currentHrv ?? null,
-    hrvBaseline: hrvHistory.length > 0 ? hrvBaseline : null,
+    hrvBaseline,
     hrvDaily14: dailyLatest(hrvSamples),
     rhrToday: currentRhr ?? null,
     rhrBaseline: rhrHistory.length > 0 ? rhrBaseline : null,
@@ -450,9 +452,9 @@ export async function computeScore(
       consistencyStdHours: round(stddev(recentSleep)),
     },
     recovery: {
-      hrvMs: hrv,
+      hrvMs: currentHrv ?? null,
       hrvBaseline30dMs: hrvBaseline,
-      restingHrBpm: rhr,
+      restingHrBpm: currentRhr ?? null,
       restingHrBaseline30dBpm: rhrBaseline,
       ...(Number.isFinite(overnightHr) ? { overnightHrBpm: overnightHr } : {}),
     },
@@ -579,6 +581,18 @@ export function historyDayInputs(
   }));
 }
 
+/**
+ * Rows saved before missing HRV was handled scored it as zero, which always left a "HRV 0ms" driver. That driver on a
+ * day with no reading identifies those rows, so History can score them again.
+ */
+export function scoredMissingHrvAsZero(drivers: unknown): boolean {
+  const recovery = (drivers as { recovery?: unknown } | null)?.recovery;
+  return Array.isArray(recovery) && recovery.some((driver: { text?: unknown } | null) =>
+    typeof driver?.text === "string" && driver.text.startsWith("HRV 0ms"));
+}
+
+const SCORES_AT_ONCE = 5;
+
 /** Daily readiness scores over a window, backfilling any not-yet-computed days (no advisor/LLM). */
 export async function getReadinessHistory(
   userId: string,
@@ -608,15 +622,29 @@ export async function getReadinessHistory(
   const existing = await prisma.dailyScore.findMany({
     where: { userId, date: { gte: startDate, lte: target }, healthRevision: user.healthRevision },
   });
-  const stored = new Map(existing.map((score) => [score.date.toISOString().slice(0, 10), score]));
 
   const total = Math.floor((target.getTime() - startDate.getTime()) / DAY_MS) + 1;
   const dates = Array.from({ length: Math.max(total, 0) }, (_, index) =>
     addDays(startDate, index).toISOString().slice(0, 10));
   const inputs = await historyInputs(userId, dates, tzOffsetMinutes);
+  const stored = new Map(existing
+    .map((score) => [score.date.toISOString().slice(0, 10), score] as const)
+    .filter(([iso, score]) => inputs.get(iso)?.hrvMs != null || !scoredMissingHrvAsZero(score.drivers)));
+
+  // A pending night has no point of its own, even if a read with another time zone has already saved a score for it.
+  const settled = dates.filter((iso) =>
+    !nightIsPending(sleepWindowForDate(dateStart(iso), tzOffsetMinutes).end, inputs.get(iso)?.sleepHours ?? 0));
+  // A first read can have a whole quarter to score, so days run a few at a time.
+  const toScore = settled.filter((iso) => !stored.has(iso));
+  const scored = new Map<string, Awaited<ReturnType<typeof computeScore>>>();
+  for (let index = 0; index < toScore.length; index += SCORES_AT_ONCE) {
+    await Promise.all(toScore.slice(index, index + SCORES_AT_ONCE).map(async (iso) => {
+      scored.set(iso, await computeScore(userId, iso, tzOffsetMinutes));
+    }));
+  }
 
   const data: ReadinessHistoryPoint[] = [];
-  for (const iso of dates) {
+  for (const iso of settled) {
     const row = stored.get(iso);
     const dayInputs = inputs.get(iso) ?? { sleepHours: null, hrvMs: null, restingHrBpm: null, strain: 0 };
     if (row) {
@@ -631,8 +659,8 @@ export async function getReadinessHistory(
         calibrating: row.calibrating,
       });
     } else {
-      const score = await computeScore(userId, iso, tzOffsetMinutes);
-      if (score.date !== iso) continue;
+      const score = scored.get(iso);
+      if (score?.date !== iso) continue;
       data.push({
         ...dayInputs,
         date: iso,

@@ -1,5 +1,5 @@
 import request from "supertest";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../src/app.js";
 import { prisma } from "../../src/db.js";
 import { resetTestDatabase } from "../helpers/testDatabase.js";
@@ -180,6 +180,135 @@ describe("backend API integration", () => {
         where: { userId: syncPayload.userId, date: new Date(`${date}T00:00:00.000Z`) },
       }),
     ).toBe(1);
+  });
+
+  it("treats a day without HRV as unknown, not as zero", async () => {
+    const samples = syncPayload.samples
+      .filter((sample) => sample.hkUuid !== "hrv-current")
+      .map((sample) => (sample.hkUuid === "rhr-current" ? { ...sample, value: 62 } : sample));
+    await request(app).post("/v1/sync").set("Authorization", authorization).send({ ...syncPayload, samples }).expect(200);
+    const today = await request(app).get(`/v1/today?date=${date}`).set("Authorization", authorization).expect(200);
+
+    expect(today.body.missing).toEqual(["hrv"]);
+    expect(today.body.confidence).toBe("low");
+    expect(today.body.overridesApplied).not.toContain("hrv_rhr_stress");
+    expect(today.body.pillars.recovery.drivers[0].text).toBe("No HRV reading for this day");
+    expect(JSON.stringify(today.body)).not.toContain("0ms (");
+    expect(today.body.baselines.hrv).toMatchObject({ today: null, baseline30d: 50 });
+  });
+
+  it("scores a saved day again when missing HRV was counted as zero", async () => {
+    const where = { userId_date: { userId: syncPayload.userId, date: new Date(`${date}T00:00:00.000Z`) } };
+    const read = async () => {
+      const history = await request(app).get(`/v1/history?days=1&date=${date}`).set("Authorization", authorization).expect(200);
+      return history.body.data.at(-1);
+    };
+    const saved = { recoveryScore: 1, readiness: 1, decision: "recover" };
+    const saveOldScore = async () => {
+      const { drivers } = await prisma.dailyScore.findUniqueOrThrow({ where });
+      await prisma.dailyScore.update({
+        where,
+        data: { ...saved, drivers: { ...(drivers as object), recovery: [{ text: "HRV 0ms · below your normal" }] } },
+      });
+    };
+
+    // A real reading can round to zero; that score is kept.
+    await request(app).post("/v1/sync").set("Authorization", authorization).send(syncPayload).expect(200);
+    await read();
+    await saveOldScore();
+    expect(await read()).toMatchObject(saved);
+
+    await prisma.healthSample.deleteMany({ where: { userId: syncPayload.userId, hkUuid: "hrv-current" } });
+    const rescored = await read();
+    expect(rescored.hrvMs).toBeNull();
+    expect(rescored.recoveryScore).toBeGreaterThan(1);
+    const { drivers } = await prisma.dailyScore.findUniqueOrThrow({ where });
+    expect(JSON.stringify(drivers)).not.toContain("HRV 0ms");
+  });
+
+  it("replaces a saved note from before the current wording, whoever wrote it", async () => {
+    await request(app).post("/v1/sync").set("Authorization", authorization).send(syncPayload).expect(200);
+    const read = async () =>
+      (await request(app).get(`/v1/today?date=${date}`).set("Authorization", authorization).expect(200)).body;
+    const { decision } = await read();
+    const where = { userId_date: { userId: syncPayload.userId, date: new Date(`${date}T00:00:00.000Z`) } };
+    const noteJson = { decision: "recover", why: ["HRV 0ms"], prescription: "Do heavy squats", ifIgnored: "Nothing" };
+    const cautious = { decision: "recover", source: "template", prescription: expect.stringContaining("Walk") };
+    expect(decision).not.toBe("recover");
+
+    // The model's more cautious decision stays; the unchecked text does not. It stays on the next read too.
+    await prisma.advisorNote.update({ where, data: { decision, noteJson, source: "llm" } });
+    expect((await read()).advisor).toMatchObject(cautious);
+    expect((await read()).advisor).toMatchObject(cautious);
+
+    // It also stays when the score has moved since.
+    const other = decision === "push" ? "maintain" : "push";
+    await prisma.advisorNote.update({ where, data: { decision: other, noteJson, source: "llm" } });
+    expect((await read()).advisor).toMatchObject(cautious);
+
+    // And through later moves, even after a score that was itself Recover.
+    for (const moved of [other, "recover", other]) {
+      const row = await prisma.advisorNote.findUniqueOrThrow({ where });
+      await prisma.advisorNote.update({ where, data: { decision: moved, noteJson: row.noteJson as object } });
+      expect((await read()).advisor).toMatchObject(cautious);
+    }
+
+    // A fixed note only repeats the score it was written for, so it follows today's.
+    await prisma.advisorNote.update({ where, data: { decision: "recover", noteJson, source: "template" } });
+    const refreshed = (await read()).advisor;
+    expect(refreshed).toMatchObject({ decision, source: "template" });
+    expect(refreshed.why).not.toContain("HRV 0ms");
+
+    await prisma.advisorNote.update({ where, data: { decision, noteJson: { ...noteJson, prescription: "Rest", wordingVersion: 2 }, source: "llm" } });
+    expect((await read()).advisor).toEqual({ decision: "recover", why: ["HRV 0ms"], prescription: "Rest", ifIgnored: "Nothing", source: "llm" });
+  });
+
+  it("keeps the first saved note when two first reads overlap", async () => {
+    await request(app).post("/v1/sync").set("Authorization", authorization).send(syncPayload).expect(200);
+    const read = async () =>
+      (await request(app).get(`/v1/today?date=${date}`).set("Authorization", authorization).expect(200)).body.advisor;
+    const reply = (decision: string) => new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify({ decision, why: ["Sleep"], prescription: "Walk", ifIgnored: "Tired" }) } }],
+    }));
+    let release!: () => void;
+    const firstDone = new Promise<void>((resolve) => { release = resolve; });
+    let started!: () => void;
+    const slowStarted = new Promise<void>((resolve) => { started = resolve; });
+    const llm = vi.fn()
+      .mockImplementationOnce(async () => { started(); await firstDone; return reply("push"); })
+      .mockImplementationOnce(async () => reply("recover"));
+    vi.stubEnv("LLM_API_KEY", "test");
+    vi.stubEnv("TYPESAFE_API_KEY", "");
+    vi.stubGlobal("fetch", llm);
+    try {
+      const slow = read();
+      await slowStarted;
+      const first = await read();
+      release();
+      expect(first.decision).toBe("recover");
+      expect(await slow).toEqual(first);
+      expect(await read()).toEqual(first);
+      expect(llm).toHaveBeenCalledTimes(2);
+    } finally {
+      release();
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("leaves a night that is still pending out of history, even with a saved score", async () => {
+    await request(app).post("/v1/sync").set("Authorization", authorization).send(syncPayload).expect(200);
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-07-11T13:00:00.000Z") });
+    try {
+      const get = async (path: string) => (await request(app).get(path).set("Authorization", authorization).expect(200)).body;
+      const dates = (body: { data: Array<{ date: string }> }) => body.data.map((point) => point.date);
+      expect((await get("/v1/today?date=2026-07-11")).sleepPending).toBe(false);
+      expect(dates(await get("/v1/history?days=2&date=2026-07-11"))).toEqual([date, "2026-07-11"]);
+      expect((await get("/v1/today?date=2026-07-11&tz=-300")).sleepPending).toBe(true);
+      expect(dates(await get("/v1/history?days=2&date=2026-07-11&tz=-300"))).toEqual([date]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("baselines agree with the recovery driver", async () => {

@@ -14,9 +14,12 @@ export interface SleepInput {
 }
 
 export interface RecoveryInput {
-  hrvMs: number;
-  hrvBaseline30dMs: number;
-  restingHrBpm: number;
+  /** Today's reading; null when none was recorded. Never pass 0 for "missing". */
+  hrvMs: number | null;
+  /** Prior 30-day average; null when there are no earlier readings. */
+  hrvBaseline30dMs: number | null;
+  /** Today's reading; null when none was recorded. */
+  restingHrBpm: number | null;
   restingHrBaseline30dBpm: number;
   /** Optional overnight avg HR; omit if unknown */
   overnightHrBpm?: number;

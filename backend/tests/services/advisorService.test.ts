@@ -74,6 +74,63 @@ describe("buildTemplateNote", () => {
   });
 });
 
+describe("generateAdvisorNote wording", () => {
+  const context = (decision: AdvisorContext["decision"]): AdvisorContext => ({
+    decision,
+    pillars: {
+      sleep: { score: 60, drivers: [{ text: "Slept 6.5h" }] },
+      recovery: { score: 50, drivers: [] },
+      load: { score: 50, drivers: [] },
+    },
+    overridesApplied: [],
+    missing: [],
+  });
+  const llm = (note: AdvisorNoteBody): LlmClient => ({ chat: async () => JSON.stringify(note) });
+  const template = buildTemplateNote({ decision: "recover", drivers: ["Slept 6.5h"] });
+
+  it("replaces only the parts that exceed the decision", async () => {
+    const note = await generateAdvisorNote(
+      context("recover"),
+      llm({ decision: "recover", why: ["You slept less than usual"], prescription: "Do heavy squats", ifIgnored: "Go cycling for 45 minutes" }),
+      regexLockGuard,
+    );
+    expect(note).toEqual({
+      decision: "recover",
+      why: ["You slept less than usual"],
+      prescription: template.prescription,
+      ifIgnored: template.ifIgnored,
+      source: "llm",
+    });
+  });
+
+  it("checks reasons and consequences too", async () => {
+    const note = await generateAdvisorNote(
+      context("recover"),
+      llm({ decision: "recover", why: ["Fine", "Go hard anyway"], prescription: "Go cycling for 45 minutes", ifIgnored: "Try a PR today" }),
+      regexLockGuard,
+    );
+    expect(note.why).toEqual(template.why);
+    // The keyword check passes this one, so Recover advice never comes from the model.
+    expect(note.prescription).toBe(template.prescription);
+    expect(note.ifIgnored).toBe(template.ifIgnored);
+  });
+
+  it("checks against the note's own decision when it is more cautious", async () => {
+    const seen: string[] = [];
+    await generateAdvisorNote(
+      context("push"),
+      llm({ decision: "recover", why: ["a"], prescription: "b", ifIgnored: "c" }),
+      { violatesLock: async (locked) => { seen.push(locked); return false; } },
+    );
+    expect(seen).toEqual(["recover"]);
+  });
+
+  it("leaves a push note alone", async () => {
+    const body: AdvisorNoteBody = { decision: "push", why: ["Rested"], prescription: "Hard session", ifIgnored: "Nothing" };
+    expect(await generateAdvisorNote(context("push"), llm(body), { violatesLock: async () => true })).toEqual({ ...body, source: "llm" });
+  });
+});
+
 describe("enforceAnswerDecisionLock", () => {
   it("replaces hard-session advice on a recover day, so the user never sees it", async () => {
     // Pin the regex guard so this never depends on TYPESAFE_API_KEY in the ambient environment.
