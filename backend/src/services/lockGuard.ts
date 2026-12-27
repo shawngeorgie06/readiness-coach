@@ -97,10 +97,18 @@ const COUNT_BEFORE = /(?:(?:\d\s?[x×]\s?|\bsets? of )(?:\d+\s?(?:[-–—]|to|o
 const COUNT_AFTER = new RegExp(
   String.raw`^\+?(?:${TO}\d+(?:\.\d+)?)?(?::\d|\s?%|\s?[x×]\s?\d|th\b|\s?(?:@|at)\s?rpe\s?\d|[\s-]?(?:(?:easy|light|moderate|total|working|controlled|slow|more)\s)?${COUNTED})`,
 );
+/** The figure is put on the effort scale by what follows it. */
+const RATED_AFTER = /^\+?(?:\s?\/\s?10\b| (?:out )?of (?:a )?10\b|[\s-]?(?:level )?(?:effort|exertion|intensity|difficulty)\b)/;
 /** Seven itself is allowed, but not as a floor: "RPE > 7", "go above RPE 7", "at least RPE 7", "no lower than 7". */
 const ABOVE = new RegExp(
-  String.raw`(?:[>≥]\s?=?|\b(?:above|over|past|beyond|exceed(?:s|ed|ing)?|surpass(?:es|ed|ing)?|at least|at the least|minimum|min|floor|upwards?|north|up from|(?:more|higher|greater|harder) than|(?:not|never|don[’']t|no|nothing|anything|avoid) (?:\w+ ){0,2}(?:below|under|(?:less|lower|easier) than)))(?:[^\w.!?;]|\b(?:an?|the|your|of|is|at|around|about|rpe|effort|level)\b)*$`,
+  String.raw`(?:[>≥]\s?=?|\b(?:above|over|past|beyond|exceed(?:s|ed|ing)?|surpass(?:es|ed|ing)?|at least|at the least|minimum|min|floor|upwards?|north|up from|(?:more|higher|greater|harder|less|lower|easier) than|(?:\w+n[’']t|cannot|not|never|no|nothing|anything|avoid|without) (?:\w+ ){0,5}(?:below|under)))(?:[^\w.!?;]|\b(?:an?|the|your|of|is|at|around|about|rpe|effort|level)\b)*$`,
 );
+/**
+ * "Less than 7" is a floor in "shouldn't feel easier than 7" and a ceiling in "keep RPE less than 7". There are too many
+ * ways to say the first, so only a plain instruction with nothing negative in it is read as the second.
+ */
+const PLAIN_LESS =
+  /[.!?;] (?:keep|hold|stay|train|work|lift|run)(?: (?!no\b|not\b|never\b|nothing\b|anything\b|cannot\b|without\b|avoid)\w+){0,4} (?:less|lower|easier) than (?:an? )?(?:rpe )?$/;
 /** "7+", "7 or higher", "7 minimum". */
 const OR_ABOVE = /^(?:\s?\/\s?10| out of 10)?(?:\s?\+|\s?-?\s?plus\b|,? (?:or|and) (?:higher|above|more|up|upwards?|over|harder|beyond|better)\b|,? (?:at (?:an? |the )?(?:least|minimum)|(?:as )?(?:a|the|your) (?:minimum|floor)|minimum|min\b|upwards?|up\b))/;
 /**
@@ -116,7 +124,7 @@ const NOT_A_RAISE = new RegExp(
 );
 /** Any other talk of going higher takes the limit back, wherever it stands: "RPE 7 or slightly higher", "…, but go a little harder on the last set". */
 const RAISE =
-  /\b(?:higher|harder|heavier|tougher|above|beyond|exceed(?:s|ed|ing)?|surpass(?:es|ed|ing)?|increas(?:e|es|ing)|rais(?:e|es|ing)|bump|notch|upwards?|past(?! (?:few|week|day|night|month|couple|\d))|(?:go|goes|going|just|slightly|bit|little|or|and) over|(?:or|and|bit|little|slightly|some|even|give|do) more|add(?:ing)? (?:a (?:little|bit|touch)|some)|(?:go|step|mov|build|ramp|nudg|push|climb|creep|edg|drift|inch|tick)(?:e|s|es|ing)?(?: \w+){0,2} up(?! to))\b/;
+  /\b(?:higher|harder|heavier|tougher|above|beyond|exceed(?:s|ed|ing)?|surpass(?:es|ed|ing)?|increas(?:e|es|ing)|rais(?:e|es|ing)|bump|notch|upwards?|past(?! (?:few|week|day|night|month|couple|\d))|(?:go|goes|going|just|slightly|bit|little|touch|tad|hair|shade|smidge|fraction|or|and) over|(?:or|and|bit|little|touch|tad|slightly|some|even|give|do) more|add(?:ing)? (?:a (?:little|bit|touch)|some)(?=$|[.,;!?]| (?:on|at|in|for|if|when|during|each|every|towards?|near)\b)|(?:go|step|mov|build|ramp|nudg|push|climb|creep|edg|drift|inch|tick)(?:e|s|es|ing)?(?: \w+){0,2} up(?! to))\b/;
 /** Effort put in everyday words: "8 out of 10", "a 9/10 effort", "effort at an 8", "an 8 effort". */
 const EFFORT_SCALE = new RegExp(
   String.raw`\brpe\b|\d\s?(?:\/|out of|of)\s?(?:a )?10\b(?! (?:nights?|days?|times|sessions?|weeks?|workouts?)\b)|\bscale\b|\b(?:effort|exertion|intensity|difficulty)\b[^.!?;]{0,40}\d|\d\+?[\s-]?(?:level )?(?:effort|exertion|intensity|difficulty)\b`,
@@ -151,15 +159,19 @@ function namesHighRpe(advice: string): boolean {
     const end = match.index + match[0].length;
     const before = text.slice(Math.max(0, match.index - REACH), match.index);
     const after = text.slice(end, end + REACH);
+    // Where the note itself starts counts as the start of a sentence; where the reach was cut off doesn't.
+    const sentence = match.index > REACH ? before : `. ${before}`;
     if (value < 7) return false;
     // "RPE 10.5" is off the scale but still says to go hard; "a low RPE 30 minute walk" doesn't.
     if (value > 10) return AFTER_RPE.test(before) && !COUNT_AFTER.test(after);
     if (value === 7) {
       const ceiling = CEILING_BEFORE.test(before) && CEILING_AFTER.test(after) && !EXCEPTION_NEXT.test(after.replace(CEILING_AFTER, ""));
-      if (!OR_ABOVE.test(after) && (ceiling || !ABOVE.test(before)) && !raises) return false;
+      if (!OR_ABOVE.test(after) && (ceiling || PLAIN_LESS.test(sentence) || !ABOVE.test(before)) && !raises) return false;
     }
     if (value === 10 && SCALE_END.test(before)) return false;
     if (AFTER_RPE.test(before) || BEFORE_RPE.test(after)) return true;
+    // "3x5 - 9/10 effort", "three sets of 6 to 8 out of 10": an effort, though it follows a count.
+    if (RATED_AFTER.test(after)) return true;
     // In "RPE 5 – 10 minutes" the second number is a length of time, not effort.
     if (RANGE_AFTER_RPE.test(before)) return !IS_MEASURE.test(after);
     return !COUNT_BEFORE.test(before) && !COUNT_AFTER.test(after);
