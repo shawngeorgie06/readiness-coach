@@ -82,7 +82,7 @@ const TO = String.raw`\s*(?:[-‐‑–—−]|to|or|and)\s*`;
 /** What may stand between "RPE" and its figure: "RPE: 8", "RPE ≥ 8", "RPE of about 8", "RPE should reach 8". */
 const JOIN = String.raw`(?:[^\w,.!?]|\b(?:of|at|is|be|around|about|up|to|target|between|from|should|can|may|reach|hit)\b)*`;
 const MEASURE = String.raw`(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|days?|weeks?|k|km|kilomet(?:er|re)s?|met(?:er|re)s?|mi|miles?)\b`;
-const COUNTED = String.raw`(?:${MEASURE}|(?:am|pm|reps?|repetitions?|sets?|rounds?|times|laps?|steps?|breaths?|exercises?|singles|doubles|triples|strides?|squats?|lunges?|push-?ups?|pull-?ups?|curls?|kgs?|lbs?|pounds?|bpm|points?|each|per)\b)`;
+const COUNTED = String.raw`(?:${MEASURE}|(?:am|pm|reps?|repetitions?|sets?|rounds?|times|laps?|steps?|breaths?|exercises?|singles|doubles|triples|strides?|squats?|lunges?|push-?ups?|pull-?ups?|curls?|kgs?|lbs?|pounds?|glasses|cups?|oz|ounces|lit(?:er|re)s?|bpm|points?|(?:each|per) (?:side|leg|arm|hand|foot))\b)`;
 /** The figure belongs to "RPE" itself, alone or as the start of a range. */
 const AFTER_RPE = new RegExp(String.raw`\brpe${JOIN}$`);
 /** The second figure of a range: "RPE 6 to 8", "RPE between 6 and 8". */
@@ -92,18 +92,23 @@ const IS_MEASURE = new RegExp(String.raw`^[\s-]?${MEASURE}`);
 const BEFORE_RPE = new RegExp(String.raw`^\+?(?:\s?/\s?10)?[\s-]{0,3}rpe\b(?!${JOIN}\d)`);
 /** The 10 that ends the scale: "6/10", "6 out of 10", "1-10". */
 const SCALE_END = /(?:\d\s?\/\s?|\b(?:out|\d) of |\b[01]\s?(?:[-–—]|to)\s?)$/;
-/** Sets, reps, times and dates: "3x8", "sets of 8", "7:10". */
-const COUNT_BEFORE = /(?:\d\s?[x×]\s?|\bsets? of |\d:)$/;
+/** Sets, reps and times: "3x8", "sets of 8", "7:10", "in bed by 10". */
+const COUNT_BEFORE = /(?:\d\s?[x×]\s?|\bsets? of |\d:|\b(?:bed|asleep|sleep) (?:by|before|at) )$/;
 const COUNT_AFTER = new RegExp(
   String.raw`^\+?(?:${TO}\d+(?:\.\d+)?)?(?::\d|\s?%|\s?[x×]\s?\d|th\b|\s?(?:@|at)\s?rpe\s?\d|[\s-]?(?:(?:easy|light|moderate|total|working|controlled|slow|more)\s)?${COUNTED})`,
 );
+/** Seven itself is allowed, but not as a floor: "RPE > 7", "RPE above 7", "7+", "7 or higher". */
+const ABOVE = /(?:[>≥]\s?=?|\b(?:above|over|past|beyond|exceed(?:s|ing)?|(?:more|higher|greater|harder) than))\s*(?:an?\s)?$/;
+const OR_ABOVE = /^\s?(?:\+|-?\s?plus\b|(?:or|and) (?:higher|above|more|up|over|harder|beyond)\b)/;
+/** "Don't let RPE go above 7", "RPE no higher than 7". */
+const HELD_DOWN = /(?:\b(?:no|not|never|nothing|avoid|without|cannot)\b|n['’]t\b)[^.!?;:]*$/;
 const REACH = 60;
 
 /**
- * True when a sentence that mentions RPE holds a figure over 7 that isn't plainly something else, such as reps or
- * minutes. The figure needn't touch "RPE" ("RPE 6 or 7, with 8 on the last set"). A warning counts too: the rest of
- * the advice can take it back in too many ways to list ("avoid RPE 8-9. Aim for the upper end on the last set"), and
- * refusing costs only the fixed wording.
+ * True when advice that mentions RPE holds a figure over 7 that isn't plainly something else, such as reps or minutes.
+ * The figure needn't touch "RPE", or be in the same sentence ("Warm up at RPE 6. Aim for an 8 on the final set"). A
+ * warning counts too: the rest of the advice can take it back in too many ways to list ("avoid RPE 8-9. Aim for the
+ * upper end on the last set"), and refusing costs only the fixed wording.
  */
 function namesHighRpe(advice: string): boolean {
   const text = advice
@@ -112,24 +117,27 @@ function namesHighRpe(advice: string): boolean {
     .toLowerCase()
     .replace(/(\d)\*(?=\d)/g, "$1x")
     .replace(/[*_`]/g, "")
-    .replace(/\br\.\s?p\.\s?e\b\.?/g, "rpe")
+    .replace(/\br\.\s?p\.\s?e\b\.?|\b(?:rat(?:e|ing) of )?perceived (?:exertion|effort)\b/g, "rpe")
+    // "RPE8", "9RPE", "RPEs of 9".
+    .replace(/\brpes?(?=\d|\b)/g, "rpe ")
+    .replace(/(\d)rpes?\b/g, "$1 rpe ")
     .replace(NUMBER_WORD, (word) => String(NUMBER_WORDS.indexOf(word)))
+    .replace(/(\d) point (?=\d)/g, "$1.")
+    .replace(/(\d)(?: and a half| 1\/2)\b/g, "$1.5")
     .replace(/\s+/g, " ");
-  // A point inside a number doesn't end a sentence.
-  return text.split(/[!?]|\.(?!\d)/).some((sentence) => {
-    if (!/\brpe\b/.test(sentence)) return false;
-    return [...sentence.matchAll(NUMBER)].some((match) => {
-      const value = Number(match[0].replaceAll(",", ""));
-      const end = match.index + match[0].length;
-      const before = sentence.slice(Math.max(0, match.index - REACH), match.index);
-      const after = sentence.slice(end, end + REACH);
-      if (value > 10 || value < 7 || (value === 7 && !after.startsWith("+"))) return false;
-      if (value === 10 && SCALE_END.test(before)) return false;
-      if (AFTER_RPE.test(before) || BEFORE_RPE.test(after)) return true;
-      // In "RPE 5 – 10 minutes" the second number is a length of time, not effort.
-      if (RANGE_AFTER_RPE.test(before)) return !IS_MEASURE.test(after);
-      return !COUNT_BEFORE.test(before) && !COUNT_AFTER.test(after);
-    });
+  if (!/\brpe\b/.test(text)) return false;
+  return [...text.matchAll(NUMBER)].some((match) => {
+    const value = Number(match[0].replaceAll(",", ""));
+    const end = match.index + match[0].length;
+    const before = text.slice(Math.max(0, match.index - REACH), match.index);
+    const after = text.slice(end, end + REACH);
+    if (value > 10 || value < 7) return false;
+    if (value === 7 && !OR_ABOVE.test(after) && !(ABOVE.test(before) && !HELD_DOWN.test(before))) return false;
+    if (value === 10 && SCALE_END.test(before)) return false;
+    if (AFTER_RPE.test(before) || BEFORE_RPE.test(after)) return true;
+    // In "RPE 5 – 10 minutes" the second number is a length of time, not effort.
+    if (RANGE_AFTER_RPE.test(before)) return !IS_MEASURE.test(after);
+    return !COUNT_BEFORE.test(before) && !COUNT_AFTER.test(after);
   });
 }
 
