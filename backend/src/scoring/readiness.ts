@@ -71,10 +71,13 @@ export function computeReadiness(input: ReadinessInput): ReadinessResult {
     overridesApplied.push("back_to_back_high_strain");
   }
 
+  // Caps turn Push into Maintain. When both apply, both are reported.
   const calibrating = input.meta.daysOfHistory < 14;
-  if (calibrating && decision === "push") {
+  const missingRecovery = input.recovery.hrvMs == null || input.recovery.restingHrBpm == null;
+  if (decision === "push" && (calibrating || missingRecovery)) {
     decision = "maintain";
-    overridesApplied.push("calibrating_cap");
+    if (calibrating) overridesApplied.push("calibrating_cap");
+    if (missingRecovery) overridesApplied.push("missing_recovery_cap");
   }
 
   return {

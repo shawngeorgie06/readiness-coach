@@ -101,12 +101,26 @@ export function buildTemplateNote(input: { decision: Decision; drivers: string[]
   return { decision: input.decision, why, prescription, ifIgnored };
 }
 
+/** Plain words for each scoring override, so a note never shows an internal code. */
+const OVERRIDE_REASONS: Record<string, string> = {
+  sleep_under_5h: "Under 5 hours of sleep always means Recover.",
+  hrv_rhr_stress: "Heart-rate variability is well below normal while resting pulse is raised, so the call is Recover.",
+  back_to_back_high_strain: "Two hard days in a row mean Recover.",
+  calibrating_cap: "Your baseline is still forming, so the call is held at Maintain.",
+  missing_recovery_cap: "A recovery reading is missing for this day, so the call is held at Maintain.",
+};
+
+function overrideReasons(today: AdvisorContext): string[] {
+  return today.overridesApplied.map((code) => OVERRIDE_REASONS[code] ?? code);
+}
+
+/** Overrides come first: they decided the call, and a fixed note shows only the first four reasons. */
 function allDrivers(today: AdvisorContext): string[] {
   return [
+    ...overrideReasons(today),
     ...today.pillars.sleep.drivers.map(driverText),
     ...today.pillars.recovery.drivers.map(driverText),
     ...today.pillars.load.drivers.map(driverText),
-    ...today.overridesApplied,
     ...today.missing.map((name) => `Missing ${name} data`),
   ];
 }
@@ -141,7 +155,7 @@ function metricSummary(today: AdvisorContext) {
     pillars: Object.fromEntries(
       Object.entries(today.pillars).map(([name, pillar]) => [name, { score: pillar.score, drivers: pillar.drivers.map(driverText) }]),
     ),
-    overridesApplied: today.overridesApplied,
+    overridesApplied: overrideReasons(today),
     missing: today.missing,
     ...(baselines == null
       ? {}
@@ -217,7 +231,7 @@ export async function generateAdvisorNote(
 }
 
 /** Saved with each note. Raise it when the wording or its checks change, so older notes are replaced on read. */
-const WORDING_VERSION = 2;
+const WORDING_VERSION = 3;
 
 function wordingIsCurrent(noteJson: unknown): boolean {
   return (noteJson as { wordingVersion?: unknown } | null)?.wordingVersion === WORDING_VERSION;

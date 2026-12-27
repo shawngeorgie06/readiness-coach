@@ -197,6 +197,32 @@ describe("backend API integration", () => {
     expect(today.body.baselines.hrv).toMatchObject({ today: null, baseline30d: 50 });
   });
 
+  it.each([
+    ["HRV", "hrv-current", "hrv"],
+    ["resting heart rate", "rhr-current", "resting_heart_rate"],
+  ])("holds a strong day at maintain until its %s arrives", async (_name, hkUuid, missing) => {
+    // A raised HRV and a low pulse, so either one alone still leaves a Push score.
+    const strong = syncPayload.samples.map((sample) =>
+      sample.hkUuid === "hrv-current" ? { ...sample, value: 60 } : sample.hkUuid === "rhr-current" ? { ...sample, value: 50 } : sample);
+    const readAfterSync = async (samples: typeof strong) => {
+      await request(app).post("/v1/sync").set("Authorization", authorization).send({ ...syncPayload, samples }).expect(200);
+      return (await request(app).get(`/v1/today?date=${date}`).set("Authorization", authorization).expect(200)).body;
+    };
+
+    const early = await readAfterSync(strong.filter((sample) => sample.hkUuid !== hkUuid));
+    expect(early.readiness).toBeGreaterThanOrEqual(75);
+    expect(early).toMatchObject({
+      decision: "maintain",
+      missing: [missing],
+      overridesApplied: ["missing_recovery_cap"],
+      advisor: { decision: "maintain" },
+    });
+    expect(early.advisor.why[0]).toBe("A recovery reading is missing for this day, so the call is held at Maintain.");
+
+    const complete = await readAfterSync(strong);
+    expect(complete).toMatchObject({ decision: "push", missing: [], overridesApplied: [], advisor: { decision: "push" } });
+  });
+
   it("scores a saved day again when missing HRV was counted as zero", async () => {
     const where = { userId_date: { userId: syncPayload.userId, date: new Date(`${date}T00:00:00.000Z`) } };
     const read = async () => {
@@ -259,7 +285,7 @@ describe("backend API integration", () => {
     expect(refreshed).toMatchObject({ decision, source: "template" });
     expect(refreshed.why).not.toContain("HRV 0ms");
 
-    await prisma.advisorNote.update({ where, data: { decision, noteJson: { ...noteJson, prescription: "Rest", wordingVersion: 2 }, source: "llm" } });
+    await prisma.advisorNote.update({ where, data: { decision, noteJson: { ...noteJson, prescription: "Rest", wordingVersion: 3 }, source: "llm" } });
     expect((await read()).advisor).toEqual({ decision: "recover", why: ["HRV 0ms"], prescription: "Rest", ifIgnored: "Nothing", source: "llm" });
   });
 
