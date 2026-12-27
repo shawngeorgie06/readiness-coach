@@ -223,6 +223,11 @@ function wordingIsCurrent(noteJson: unknown): boolean {
   return (noteJson as { wordingVersion?: unknown } | null)?.wordingVersion === WORDING_VERSION;
 }
 
+/** The cautious choice carried over from the day's first note. Kept apart from the note, whose decision can go lower with the score. */
+function savedCaution(noteJson: unknown): Decision | undefined {
+  return decisionSchema.safeParse((noteJson as { caution?: unknown } | null)?.caution).data;
+}
+
 function parseStoredNote(value: unknown): AdvisorNoteBody | undefined {
   const parsed = noteSchema.safeParse(value);
   return parsed.success ? parsed.data : undefined;
@@ -237,16 +242,18 @@ export async function getAdvisorNote(userId: string, date: Date, today: AdvisorC
     return { ...enforceDecisionLock(today.decision, stored), source: existing.source === "llm" ? "llm" : "template" };
   }
 
-  // An outdated note loses its text. If the model chose to be more cautious than that day's score, that choice stays,
-  // even when the score itself has since moved.
-  const cautious = outdated && stored != null && RANK[stored.decision] < RANK[existing.decision as Decision];
-  const decision = cautious ? enforceDecisionLock(today.decision, stored).decision : today.decision;
+  // An outdated note, or one for a score that has since moved, loses its text. If the model chose to be more cautious
+  // than that day's score, that choice stays for the rest of the day, however often the score moves.
+  const caution = existing == null || stored == null
+    ? undefined
+    : savedCaution(existing.noteJson) ?? (RANK[stored.decision] < RANK[existing.decision as Decision] ? stored.decision : undefined);
+  const decision = caution != null && RANK[caution] < RANK[today.decision] ? caution : today.decision;
   // Do not make an extra cloud call when a previously generated note becomes stale; a deterministic note is safer.
   const generated = existing == null
     ? await generateAdvisorNote(today)
     : { ...buildTemplateNote({ decision, drivers: allDrivers(today) }), source: "template" as const };
   const { source, ...body } = generated;
-  const noteJson = { ...body, wordingVersion: WORDING_VERSION };
+  const noteJson = { ...body, wordingVersion: WORDING_VERSION, ...(caution == null ? {} : { caution }) };
   await prisma.advisorNote.upsert({
     where: { userId_date: { userId, date } },
     // Store the deterministic decision separately from a note that may choose to be more conservative.

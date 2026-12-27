@@ -31,13 +31,13 @@ const VIOLATES_LOCK = noul(
     "Advice that only warns against, forbids, or discourages harder training does not count.",
 );
 
-// Near-maximal loads or efforts exceed both locks: 90-100% or RPE 8+. On a maintain day a percentage is exempt
+// Near-maximal loads or efforts exceed both locks: 90-100% or anything over RPE 7, alone or in a range ("RPE 7-8"). On a maintain day a percentage is exempt
 // only when it is explicitly a share of the usual training volume ("90% of your usual training load"); "95% of your
 // usual top speed", "100% of your usual load" (the bar weight) and "95% of your estimated 1RM" still count. On a recover
 // day any 90%+ figure counts, since no training is allowed.
 const PERCENT = String.raw`(?:^|[^\d.])(?:9\d|100)(?:\.\d+)?\s?%`;
 const USUAL_VOLUME = String.raw`\s*of\s+(?:your\s+|the\s+)?(?:(?:usual|normal|typical|regular|planned|weekly|daily)\s+)+(?:training\s+load|(?:training\s+)?(?:volume|mileage|distance|duration))\b`;
-const HIGH_RPE = String.raw`\brpe\s?(?:8|9|10)(?:\.\d+)?\b`;
+const HIGH_RPE = String.raw`\brpe\s?(?:\d(?:\.\d+)?\s?(?:-|–|to)\s?)?(?:7\.0*[1-9]\d*|(?:8|9|10)(?:\.\d+)?)\b`;
 const RECOVER_WORDS = String.raw`\b(?:prs?|personal records?|hard|push|max(?:imal)?|all.out|hiit|sprints?|heavy|intervals?|tempo|threshold|races?|1rm|one.rep max|to failure|amrap|as many reps as)\b`;
 const MAINTAIN_WORDS = String.raw`\b(?:prs?|personal records?|max(?:imal)?|1rm|one.rep max|all.out|hard sessions?|heavy|to failure|amrap|as many reps as)\b`;
 // Advice that sets a ceiling and then says to go past it ("stay below 90%, then add weight to exceed that limit").

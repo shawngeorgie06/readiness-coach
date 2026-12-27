@@ -40,6 +40,9 @@ describe("regexViolatesLock", () => {
     expect(regexViolatesLock("maintain", "Hold 1.95% of your weekly volume back.")).toBe(false);
     expect(regexViolatesLock("maintain", "Use 90% of your usual training load and cap effort at RPE 7.")).toBe(false);
     expect(regexViolatesLock("maintain", "Stay under RPE 8 today.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Train at RPE 7.0 today.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Train at RPE 6-7 today.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Train at RPE 6.5 today.")).toBe(false);
     expect(regexViolatesLock("maintain", "Keep all sets below 90% today.")).toBe(false);
     expect(regexViolatesLock("maintain", "Run 90% of your normal weekly mileage.")).toBe(false);
     expect(regexViolatesLock("recover", "Don't do any intervals or sprints.")).toBe(false);
@@ -96,6 +99,9 @@ describe("regexViolatesLock", () => {
     expect(regexViolatesLock("maintain", "Keep those working sets under RPE 10 today.")).toBe(true);
     expect(regexViolatesLock("maintain", "Stay below 95% today.")).toBe(true);
     expect(regexViolatesLock("maintain", "Keep your last set below RPE 8.5.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Train at RPE 7.5 today.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Train at RPE 7-8 today.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Train at RPE 6.5 to 7.5 today.")).toBe(true);
     expect(regexViolatesLock("recover", "Squat five sets just below 90% today.")).toBe(true);
     expect(regexViolatesLock("recover", "Stay under RPE 8 today.")).toBe(true);
     expect(regexViolatesLock("maintain", "Forget about staying below RPE 8.0 and make that your minimum today.")).toBe(true);

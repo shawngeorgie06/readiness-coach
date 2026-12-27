@@ -330,6 +330,11 @@ async function daysOfHistory(userId: string, date: Date): Promise<number> {
   return first == null ? 0 : Math.max(1, Math.floor((date.getTime() - first.getTime()) / DAY_MS) + 1);
 }
 
+/** The night's window is still open and holds no real sleep yet. */
+function nightIsPending(windowEnd: Date, durationHours: number): boolean {
+  return Date.now() < windowEnd.getTime() && durationHours < 1;
+}
+
 /** Deterministic score for a date: compute, persist the DailyScore, and return the response minus the advisor note. */
 export async function computeScore(
   userId: string,
@@ -385,8 +390,7 @@ export async function computeScore(
   // hasn't ended) and no real sleep has landed in it, fall back to the previous
   // completed night so the score reflects a real night, and flag it so the
   // client shows "Haven't slept yet" for the sleep tile instead of ~0h.
-  const nightInProgress = Date.now() < sleepWindow.end.getTime();
-  if (allowPendingFallback && nightInProgress && lastNight.durationHours < 1) {
+  if (allowPendingFallback && nightIsPending(sleepWindow.end, lastNight.durationHours)) {
     const previousDate = addDays(targetStart, -1).toISOString().slice(0, 10);
     const previous = await computeScore(userId, previousDate, tzOffsetMinutes, false);
     return { ...previous, sleepPending: true };
@@ -627,8 +631,10 @@ export async function getReadinessHistory(
     .map((score) => [score.date.toISOString().slice(0, 10), score] as const)
     .filter(([iso, score]) => inputs.get(iso)?.hrvMs != null || !scoredMissingHrvAsZero(score.drivers)));
 
+  // A pending night has no point of its own: scoring it would score the day before instead, alongside that day's own turn.
   // A first read can have a whole quarter to score, so days run a few at a time.
-  const toScore = dates.filter((iso) => !stored.has(iso));
+  const toScore = dates.filter((iso) => !stored.has(iso)
+    && !nightIsPending(sleepWindowForDate(dateStart(iso), tzOffsetMinutes).end, inputs.get(iso)?.sleepHours ?? 0));
   const scored = new Map<string, Awaited<ReturnType<typeof computeScore>>>();
   for (let index = 0; index < toScore.length; index += SCORES_AT_ONCE) {
     await Promise.all(toScore.slice(index, index + SCORES_AT_ONCE).map(async (iso) => {

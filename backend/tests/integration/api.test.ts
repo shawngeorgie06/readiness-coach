@@ -246,6 +246,13 @@ describe("backend API integration", () => {
     await prisma.advisorNote.update({ where, data: { decision: other, noteJson, source: "llm" } });
     expect((await read()).advisor).toMatchObject(cautious);
 
+    // And through later moves, even after a score that was itself Recover.
+    for (const moved of [other, "recover", other]) {
+      const row = await prisma.advisorNote.findUniqueOrThrow({ where });
+      await prisma.advisorNote.update({ where, data: { decision: moved, noteJson: row.noteJson as object } });
+      expect((await read()).advisor).toMatchObject(cautious);
+    }
+
     // A fixed note only repeats the score it was written for, so it follows today's.
     await prisma.advisorNote.update({ where, data: { decision: "recover", noteJson, source: "template" } });
     const refreshed = (await read()).advisor;
