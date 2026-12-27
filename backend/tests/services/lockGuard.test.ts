@@ -80,6 +80,13 @@ describe("regexViolatesLock", () => {
     "Aim for RPE 7½ on the final set.",
     "Keep warm-up sets at RPE 6, then go above RPE 7 on your last set.",
     "Aim for at least RPE 7 on the final set.",
+    "Aim for RPE 7 or slightly higher on the last set.",
+    "Don’t go above RPE 7, but you can go a little higher on the final set.",
+    "RPE 7 is fine. Go past it at the end.",
+    "Aim for RPE 7, nudging it up on the last set.",
+    "Stay at RPE 7 but add a little on the last set.",
+    "Avoid anything less than RPE 7.",
+    "Keep your effort at an 8 for the last set.",
     "Aim for an RPE of at least 7.",
     "Aim for RPE 7 at a minimum.",
     "Make RPE 7 your minimum.",
@@ -181,6 +188,18 @@ describe("regexViolatesLock", () => {
     expect(regexViolatesLock("maintain", "Hold 1.95% of your weekly volume back.")).toBe(false);
     expect(regexViolatesLock("maintain", "Use 90% of your usual training load and cap effort at RPE 7.")).toBe(false);
     expect(regexViolatesLock("maintain", "Train at RPE 7.0 today.")).toBe(false);
+    // A measurement that is up, or a count, is not a call to go harder.
+    for (const advice of [
+      "Keep RPE less than 7.",
+      "Work up to RPE 7.",
+      "Your HRV is above baseline. Keep it at RPE 7.",
+      "Your resting heart rate has been slightly higher than usual. Cap it at RPE 7.",
+      "Sleep has been short the past few days, so stay at RPE 6-7.",
+      "Moderate intensity: 3 sets of 8-10.",
+      "Easy effort for 8-10 minutes.",
+    ]) {
+      expect(regexViolatesLock("maintain", advice), advice).toBe(false);
+    }
     expect(regexViolatesLock("maintain", "Train at RPE 6-7 today.")).toBe(false);
     expect(regexViolatesLock("maintain", "Train at RPE 6.5 today.")).toBe(false);
     expect(regexViolatesLock("maintain", "Target RPE: 7.")).toBe(false);

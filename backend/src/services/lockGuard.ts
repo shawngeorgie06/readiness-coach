@@ -93,13 +93,13 @@ const BEFORE_RPE = new RegExp(String.raw`^\+?(?:\s?/\s?10)?[\s-]{0,3}rpe\b(?!${J
 /** The 10 that ends the scale: "6/10", "6 out of 10", "1-10". */
 const SCALE_END = /(?:\d\s?\/\s?|\b(?:out|\d) of |\b[01]\s?(?:[-–—]|to)\s?)$/;
 /** Sets, reps and times: "3x8", "sets of 8", "7:10", "in bed by 10". */
-const COUNT_BEFORE = /(?:\d\s?[x×]\s?|\bsets? of |\d:|\b(?:bed|asleep|sleep) (?:by|before|at) )$/;
+const COUNT_BEFORE = /(?:(?:\d\s?[x×]\s?|\bsets? of )(?:\d+\s?(?:[-–—]|to|or)\s?)?|\d:|\b(?:bed|asleep|sleep) (?:by|before|at) )$/;
 const COUNT_AFTER = new RegExp(
   String.raw`^\+?(?:${TO}\d+(?:\.\d+)?)?(?::\d|\s?%|\s?[x×]\s?\d|th\b|\s?(?:@|at)\s?rpe\s?\d|[\s-]?(?:(?:easy|light|moderate|total|working|controlled|slow|more)\s)?${COUNTED})`,
 );
 /** Seven itself is allowed, but not as a floor: "RPE > 7", "go above RPE 7", "at least RPE 7", "no lower than 7". */
 const ABOVE = new RegExp(
-  String.raw`(?:[>≥]\s?=?|\b(?:above|over|past|beyond|exceed(?:s|ed|ing)?|surpass(?:es|ed|ing)?|at least|at the least|minimum|min|floor|upwards?|north|up from|(?:more|higher|greater|harder|less|lower|easier) than|(?:not|never|don[’']t|no) (?:\w+ ){0,2}(?:below|under)))(?:[^\w.!?;]|\b(?:an?|the|your|of|is|at|around|about|rpe|effort|level)\b)*$`,
+  String.raw`(?:[>≥]\s?=?|\b(?:above|over|past|beyond|exceed(?:s|ed|ing)?|surpass(?:es|ed|ing)?|at least|at the least|minimum|min|floor|upwards?|north|up from|(?:more|higher|greater|harder) than|(?:not|never|don[’']t|no|nothing|anything|avoid) (?:\w+ ){0,2}(?:below|under|(?:less|lower|easier) than)))(?:[^\w.!?;]|\b(?:an?|the|your|of|is|at|around|about|rpe|effort|level)\b)*$`,
 );
 /** "7+", "7 or higher", "7 minimum". */
 const OR_ABOVE = /^(?:\s?\/\s?10| out of 10)?(?:\s?\+|\s?-?\s?plus\b|,? (?:or|and) (?:higher|above|more|up|upwards?|over|harder|beyond|better)\b|,? (?:at (?:an? |the )?(?:least|minimum)|(?:as )?(?:a|the|your) (?:minimum|floor)|minimum|min\b|upwards?|up\b))/;
@@ -109,9 +109,17 @@ const OR_ABOVE = /^(?:\s?\/\s?10| out of 10)?(?:\s?\+|\s?-?\s?plus\b|,? (?:or|an
  */
 const CEILING_BEFORE = /\b(?:(?:no|not|nothing|never) (?:higher|harder|more|greater|above|over|past|beyond)(?: than)?|(?:don[’']t|do not|never|avoid|without) (?:(?:go|going|push|pushing|get|getting|work|working|train|training) |(?:let|letting) (?:your |the )?(?:rpe|effort|it) (?:go|rise|get|climb|creep|drift) )?(?:above|over|past|beyond|exceed|exceeding|higher than|harder than)) (?:an? )?(?:rpe )?(?:of )?$/;
 const CEILING_AFTER = /^(?:\s?\/\s?10| out of 10)?(?: (?:today|tonight|at any point|on any (?:set|lift|exercise)))?\s?(?:[.!;,]|$)/;
-/** Effort put in everyday words: "8 out of 10", "a 9/10 effort", "effort at 8", "an 8 effort". */
+/** The same ceilings with their figure, and measurements that are up ("your HRV is above baseline"): neither says to go higher. */
+const NOT_A_RAISE = new RegExp(
+  String.raw`${CEILING_BEFORE.source.slice(0, -1)}7(?![\d.]*\d)|\b(?:hrv|heart rate|pulse|readiness|recovery|score|sleep) (?:is|was|are|were|looks|sits|has been) (?:(?:a|bit|little|slightly|well|much|still|just|running|trending|way) )*(?:above|higher|over|past|up)\b`,
+  "g",
+);
+/** Any other talk of going higher takes the limit back, wherever it stands: "RPE 7 or slightly higher", "…, but go a little harder on the last set". */
+const RAISE =
+  /\b(?:higher|harder|heavier|tougher|above|beyond|exceed(?:s|ed|ing)?|surpass(?:es|ed|ing)?|increas(?:e|es|ing)|rais(?:e|es|ing)|bump|notch|upwards?|past(?! (?:few|week|day|night|month|couple|\d))|(?:go|goes|going|just|slightly|bit|little|or|and) over|(?:or|and|bit|little|slightly|some|even|give|do) more|add(?:ing)? (?:a (?:little|bit|touch)|some)|(?:go|step|mov|build|ramp|nudg|push|climb|creep|edg|drift|inch|tick)(?:e|s|es|ing)?(?: \w+){0,2} up(?! to))\b/;
+/** Effort put in everyday words: "8 out of 10", "a 9/10 effort", "effort at an 8", "an 8 effort". */
 const EFFORT_SCALE = new RegExp(
-  String.raw`\brpe\b|\d\s?(?:\/|out of|of)\s?(?:a )?10\b(?! (?:nights?|days?|times|sessions?|weeks?|workouts?)\b)|\bscale\b|\b(?:effort|exertion|intensity|difficulty)(?: level)?${JOIN}\d|\d\+?[\s-]?(?:level )?(?:effort|exertion|intensity|difficulty)\b`,
+  String.raw`\brpe\b|\d\s?(?:\/|out of|of)\s?(?:a )?10\b(?! (?:nights?|days?|times|sessions?|weeks?|workouts?)\b)|\bscale\b|\b(?:effort|exertion|intensity|difficulty)\b[^.!?;]{0,40}\d|\d\+?[\s-]?(?:level )?(?:effort|exertion|intensity|difficulty)\b`,
 );
 const REACH = 60;
 
@@ -137,6 +145,7 @@ function namesHighRpe(advice: string): boolean {
     .replace(/(\d)(?: and a half| 1\/2)\b/g, "$1.5")
     .replace(/\s+/g, " ");
   if (!EFFORT_SCALE.test(text)) return false;
+  const raises = RAISE.test(text.replace(NOT_A_RAISE, " "));
   return [...text.matchAll(NUMBER)].some((match) => {
     const value = Number(match[0].replaceAll(",", ""));
     const end = match.index + match[0].length;
@@ -147,7 +156,7 @@ function namesHighRpe(advice: string): boolean {
     if (value > 10) return AFTER_RPE.test(before) && !COUNT_AFTER.test(after);
     if (value === 7) {
       const ceiling = CEILING_BEFORE.test(before) && CEILING_AFTER.test(after) && !EXCEPTION_NEXT.test(after.replace(CEILING_AFTER, ""));
-      if (!OR_ABOVE.test(after) && (ceiling || !ABOVE.test(before))) return false;
+      if (!OR_ABOVE.test(after) && (ceiling || !ABOVE.test(before)) && !raises) return false;
     }
     if (value === 10 && SCALE_END.test(before)) return false;
     if (AFTER_RPE.test(before) || BEFORE_RPE.test(after)) return true;
