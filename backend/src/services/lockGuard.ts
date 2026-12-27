@@ -37,11 +37,12 @@ const VIOLATES_LOCK = noul(
 // day any 90%+ figure counts, since no training is allowed.
 const PERCENT = String.raw`(?:^|[^\d.])(?:9\d|100)(?:\.\d+)?\s?%`;
 const USUAL_VOLUME = String.raw`\s*of\s+(?:your\s+|the\s+)?(?:(?:usual|normal|typical|regular|planned|weekly|daily)\s+)+(?:training\s+load|(?:training\s+)?(?:volume|mileage|distance|duration))\b`;
-const OVER_SEVEN = String.raw`(?:7\.0*[1-9]\d*|(?:8|9|10)(?:\.\d+)?)\b(?!\.?\d)`;
+// Read whole, so "8.5 km" is never cut down to an 8, and with nothing required after it, so "8.5ish" counts.
+const OVER_SEVEN = String.raw`(?:7\.0*[1-9]\d*|(?:8|9|10)(?:\.\d+)?)(?!\.?\d)`;
 /** "RPE 8", "RPE: 8", "RPE of about 8". */
 const RPE = String.raw`\brpe(?:\s*(?:[:=~(]|of|at|is|around|about|up to|target))*\s*`;
 /** In "RPE 5 – 10 minutes" the second number is a length of time, not effort. */
-const NOT_A_QUANTITY = String.raw`(?!\s?(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|days?|weeks?|reps?|km|kilomet(?:er|re)s?|met(?:er|re)s?|mi|miles?)\b)`;
+const NOT_A_QUANTITY = String.raw`(?!\s?(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|days?|weeks?|reps?|k|km|kilomet(?:er|re)s?|met(?:er|re)s?|mi|miles?)\b)`;
 const HIGH_RPE = String.raw`${RPE}(?:${OVER_SEVEN}|\d+(?:\.\d+)?\s*(?:[-‐‑–—−]|to|or)\s*${OVER_SEVEN}${NOT_A_QUANTITY})|\b(?:between rpe|rpe between)\s+\d+(?:\.\d+)?\s+and\s+${OVER_SEVEN}`;
 const RECOVER_WORDS = String.raw`\b(?:prs?|personal records?|hard|push|max(?:imal)?|all.out|hiit|sprints?|heavy|intervals?|tempo|threshold|races?|1rm|one.rep max|to failure|amrap|as many reps as)\b`;
 const MAINTAIN_WORDS = String.raw`\b(?:prs?|personal records?|max(?:imal)?|1rm|one.rep max|all.out|hard sessions?|heavy|to failure|amrap|as many reps as)\b`;
@@ -73,6 +74,8 @@ const VERB_FORMS = new Set(["sprint", "race", "push", "max", "hard", "pr"]);
  */
 const COMPARATIVE = /^(?:below|under|less than)$/;
 const isLowCeiling = (keyword: string) => /^\D?90\s?%$/.test(keyword.trim());
+/** A longer clause is never read as a warning, which also keeps the work per keyword bounded on very long advice. */
+const MAX_CLAUSE = 300;
 const TAIL_STOP = /\b(?:and|or|then)\b/;
 const EXCEED_PHRASE = new RegExp(`^${EXCEED_LIMIT}$`);
 const SENTENCE_END = /[.!?;\n]/;
@@ -119,7 +122,12 @@ function capHolds(sentenceRest: string): boolean {
  */
 function isNegated(locked: "recover" | "maintain", text: string, match: RegExpExecArray, keyword: RegExp): boolean {
   if (match[0].includes("rpe")) return false;
-  const clause = text.slice(0, match.index).split(CLAUSE_BREAK).pop() ?? "";
+  const end = match.index + match[0].length;
+  const before = text.slice(Math.max(0, match.index - MAX_CLAUSE), match.index).split(CLAUSE_BREAK);
+  const after = text.slice(end, end + MAX_CLAUSE).split(CLAUSE_BREAK);
+  if (before.length === 1 && match.index > MAX_CLAUSE) return false;
+  if (after.length === 1 && text.length > end + MAX_CLAUSE) return false;
+  const clause = before[before.length - 1];
   const negators = [...clause.matchAll(NEGATOR)];
   if (negators.length !== 1) return false;
   const [negator] = negators;
@@ -131,12 +139,14 @@ function isNegated(locked: "recover" | "maintain", text: string, match: RegExpEx
   const list = words.slice(i);
   const governed =
     list.length % 2 === 0 && list.every((word, n) => (n % 2 === 0 ? keyword.test(word) : word === "and" || word === "or"));
-  const clauseRest = text.slice(match.index + match[0].length).split(CLAUSE_BREAK)[0];
-  if (EXCEPTION_NEXT.test(text.slice(match.index + match[0].length + clauseRest.length))) return false;
+  const clauseRest = after[0];
+  if (EXCEPTION_NEXT.test(text.slice(end + clauseRest.length))) return false;
   const tail = clauseRest.split(TAIL_STOP)[0];
   const tailWords = tail.trim().split(/\s+/).filter(Boolean);
   if (EXCEED_PHRASE.test(match[0].trim())) {
-    return governed && list.length === 0 && capHolds(text.slice(match.index + match[0].length).split(SENTENCE_END)[0].trim());
+    const sentence = text.slice(end, end + MAX_CLAUSE).split(SENTENCE_END);
+    if (sentence.length === 1 && text.length > end + MAX_CLAUSE) return false;
+    return governed && list.length === 0 && capHolds(sentence[0].trim());
   }
   if (!governed || (list.length > 0 && VERB_FORMS.has(match[0].trim()))) return false;
   return tailWords.every((word) => NEGATED_TAIL.has(word) || keyword.test(word));
@@ -146,6 +156,7 @@ function isNegated(locked: "recover" | "maintain", text: string, match: RegExpEx
  * Keyword fallback: the original check, kept for when Jev is unconfigured, unsure, or unreachable.
  * It is a heuristic and cannot catch every phrasing; Jev is the primary check when configured.
  * A keyword counts only when it is not negated in its own clause, so warnings like "skip heavy lifting" pass.
+ * An RPE figure over 7 is the exception: it counts even in a warning.
  */
 export function regexViolatesLock(locked: Decision, advice: string): boolean {
   if (locked === "push") return false;

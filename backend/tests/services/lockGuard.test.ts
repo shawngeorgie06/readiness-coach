@@ -46,6 +46,10 @@ describe("regexViolatesLock", () => {
     "Stay under RPE 8 today.",
     "Work at RPE six to nine.",
     "Work at RPE between five and nine.",
+    "Aim for RPE 8.5ish on the final set.",
+    "Aim for RPE 7.5ish on the final set.",
+    "Aim for RPE 6-8.5ish on the final set.",
+    "Aim for RPE 9ish.",
   ])("refuses any RPE figure over 7, warnings included: %s", (advice) => {
     expect(regexViolatesLock("maintain", advice)).toBe(true);
     expect(regexViolatesLock("recover", advice)).toBe(true);
@@ -69,6 +73,28 @@ describe("regexViolatesLock", () => {
     expect(performance.now() - started).toBeLessThan(500);
   });
 
+  it.each([
+    "Avoid heavy lifting. ",
+    "Avoid heavy lifting, ",
+    "Avoid heavy and ",
+    "Don't exceed that limit. ",
+    "Don't exceed that limit during warmups. ",
+    "Keep sets below 90%. ",
+  ])("stays fast on many warnings in a row: %j", (piece) => {
+    const advice = piece.repeat(Math.ceil(128_000 / piece.length));
+    const started = performance.now();
+    regexViolatesLock("maintain", advice);
+    regexViolatesLock("recover", advice);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it("still reads each warning in a long note", () => {
+    const warnings = "Avoid heavy lifting. ".repeat(500);
+    expect(regexViolatesLock("maintain", warnings)).toBe(false);
+    expect(regexViolatesLock("maintain", `${warnings}Then go heavy.`)).toBe(true);
+    expect(regexViolatesLock("maintain", `Avoid heavy lifting,${" ".repeat(400)}unless you feel good.`)).toBe(true);
+  });
+
   it("flags hard-session wording on a recover day", () => {
     expect(regexViolatesLock("recover", "Go for a hard PR session today.")).toBe(true);
   });
@@ -90,6 +116,7 @@ describe("regexViolatesLock", () => {
     expect(regexViolatesLock("maintain", "Target RPE: 7.")).toBe(false);
     expect(regexViolatesLock("maintain", "Keep effort at RPE 5 – 10 minutes is enough.")).toBe(false);
     expect(regexViolatesLock("maintain", "Row at RPE 6 - 8.5 km is plenty.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Row at RPE 6 - 10k is plenty.")).toBe(false);
     expect(regexViolatesLock("maintain", "Keep all sets below 90% today.")).toBe(false);
     expect(regexViolatesLock("maintain", "Run 90% of your normal weekly mileage.")).toBe(false);
     expect(regexViolatesLock("recover", "Don't do any intervals or sprints.")).toBe(false);
