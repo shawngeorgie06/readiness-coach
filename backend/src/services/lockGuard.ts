@@ -102,6 +102,10 @@ const COUNT_BEFORE = /(?:(?:\d\s?[x×]\s?|\bsets? of )(?:\d+\s?(?:[-–—]|to|o
 const COUNT_AFTER = new RegExp(
   String.raw`^\+?(?:${TO}\d+(?:\.\d+)?)?(?::\d|\s?%|\s?[x×]\s?\d|th\b|\s?(?:@|at)\s?rpe\s?\d|[\s-]?(?:(?:easy|light|moderate|total|working|controlled|slow|more)\s)?${COUNTED}|\s${EXERCISES})`,
 );
+/** "Reps: 8" on a line of its own. Mid-line it could be "Effort on the final sets: 8". */
+const COUNT_LABEL = /(?:^|\n)[^\w\n]*(?:reps?|repetitions?|sets?|rounds?|minutes?|mins?|duration|time)(?: (?:per|each) (?:set|side|leg|arm))? ?[:=] ?(?:\d+ ?(?:[-–—]|to|or) ?)?$/;
+/** "Target effort: 8 controlled squats" gives the effort first, then the exercise. */
+const EFFORT_LABEL = /\b(?:target|goal|planned|working|top|final|peak) (?:effort|exertion|intensity|difficulty)(?: level)? ?[:=] ?$/;
 /** The figure is put on the effort scale by what follows it. */
 const RATED_AFTER = /^\+?(?:\s?\/\s?10\b| (?:out )?of (?:a )?10\b|[\s-]?(?:level )?(?:effort|exertion|intensity|difficulty)\b| (?:on|in) (?:(?:an?|the|your) )?(?:(?:[^\s.!?;,]+ ){0,5}scale\b|rpe\b(?! ?\d)))/;
 /** Seven itself is allowed, but not as a floor: "RPE > 7", "go above RPE 7", "at least RPE 7", "no lower than 7". */
@@ -138,7 +142,7 @@ const REACH = 60;
  * list for it refused as much harmless advice as it caught.
  */
 function namesHighRpe(advice: string): boolean {
-  const text = advice
+  const lines = advice
     .replace(/(\d)\s?[¼½¾]/g, "$1.5")
     .normalize("NFKC")
     .toLowerCase()
@@ -153,7 +157,9 @@ function namesHighRpe(advice: string): boolean {
     .replace(NUMBER_WORD, (word) => String(NUMBER_WORDS.indexOf(word)))
     .replace(/(\d) point (?=\d)/g, "$1.")
     .replace(/(\d)(?: and a half| 1\/2)\b/g, "$1.5")
-    .replace(/\s+/g, " ");
+    .replace(/\s+/g, (space) => (/[\n\r\u2028\u2029]/.test(space) ? "\n" : " "));
+  // The same length as `lines`, so a place in one is the same place in the other.
+  const text = lines.replaceAll("\n", " ");
   if (!EFFORT_SCALE.test(text)) return false;
   return [...text.matchAll(NUMBER)].some((match) => {
     const value = Number(match[0].replaceAll(",", ""));
@@ -170,12 +176,20 @@ function namesHighRpe(advice: string): boolean {
       if (!OR_ABOVE.test(after) && (ceiling || PLAIN_LESS.test(sentence) || !ABOVE.test(before))) return false;
     }
     if (value === 10 && SCALE_END.test(before)) return false;
+    const lineBefore = lines.slice(Math.max(0, match.index - REACH), match.index);
+    const endsLine = /^\+?\n/.test(lines.slice(end, end + 2));
+    // "Reps: 8", then "Effort: 6/10" on the next line.
+    if (endsLine && COUNT_LABEL.test(lineBefore)) return false;
     if (AFTER_RPE.test(before) || BEFORE_RPE.test(after)) return true;
     // "3x5 - 9/10 effort", "three sets of 6 to 8 out of 10": an effort, though it follows a count.
     if (RATED_AFTER.test(after)) return true;
     // In "RPE 5 – 10 minutes" the second number is a length of time, not effort.
-    if (RANGE_AFTER_RPE.test(before)) return !IS_MEASURE.test(after);
-    return !COUNT_BEFORE.test(before) && !COUNT_AFTER.test(after);
+    // "RPE 6", then a list that starts "- 8 squats", is not a range either.
+    if (RANGE_AFTER_RPE.test(before)) return !IS_MEASURE.test(after) && !(/\n[-‐‑–—−] ?$/.test(lineBefore) && !endsLine && COUNT_AFTER.test(after));
+    if (COUNT_BEFORE.test(before) || COUNT_LABEL.test(lineBefore)) return false;
+    if (EFFORT_LABEL.test(before) && !IS_MEASURE.test(after)) return true;
+    // "Target effort: 8", then a new line that starts "Bodyweight squats": the next line doesn't say what the 8 counts.
+    return endsLine || !COUNT_AFTER.test(after);
   });
 }
 
