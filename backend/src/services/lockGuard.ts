@@ -80,6 +80,13 @@ const EXCEED_PHRASE = new RegExp(`^${EXCEED_LIMIT}$`);
 const SENTENCE_END = /[.!?;\n]/;
 /** "Avoid RPE 8, except on your last set": an exception right after the clause takes the warning back. */
 const EXCEPTION_NEXT = /^[\s,:()—–-]*(?:except|excepting|excluding|unless|until|till|save for|save on|apart from|aside from|other than|outside of)\b/;
+/**
+ * "Avoid RPE 8-9, but take the last set to 10": a second effort figure, given without the word RPE, takes the warning
+ * back. Only a figure an effort is taken "to", "at" and so on counts, so "3 sets of 10" and "8 to 10 reps" stay clean.
+ */
+const BARE_HIGH_EFFORT = new RegExp(
+  String.raw`(?<!\d\s*)\b(?:to|at|for|hit|reach|be|an?|around|about)\s+${OVER_SEVEN}(?!,\d|:\d|\s?%)(?!\s?(?:am|pm|a\.m|p\.m|o[’']clock|percent|sets?|rounds?|breaths?|steps?|k)\b)${NOT_A_QUANTITY}(?!\s*(?:[-‐‑–—−]|to|or)\s*\d+(?:\.\d+)?\s?(?:[a-z]))`,
+);
 /** A negated cap phrase may end on a single scope of plain words ("during the last set"), with no punctuation to hide
  *  an aside ("during warmups (working sets can be above it)")... */
 const EXCEED_SCOPE = /^(?:during|in|on|for|at|throughout|across|anywhere)(?:\s+[a-z0-9’']+){1,6}$/;
@@ -108,7 +115,8 @@ function capHolds(sentenceRest: string): boolean {
  * - the rest of its clause, up to "and", "or" or "then", holds only other keywords or words like "work" or "today"
  *   ("don't push hard today"), so "don't go too hard on your 30-minute run" and "skip the AMRAP and PR today
  *   instead" still count;
- * - no exception follows the clause ("avoid RPE 8, except on your last set");
+ * - no exception follows the clause ("avoid RPE 8, except on your last set"), and after an RPE figure the sentence
+ *   gives no second one that is too high ("avoid RPE 8-9, but take the last set to 10");
  * - a cap phrase is negated directly, and the rest of its sentence is empty, words like "today", or one scope with no
  *   exception ("don't exceed that limit during the last set"), so "until the last set", "…, but go past it" and
  *   "during warmups and then add more" count. A warning naming two scopes counts too; doubt errs toward the lock.
@@ -128,6 +136,8 @@ function isNegated(locked: "recover" | "maintain", text: string, match: RegExpEx
     list.length % 2 === 0 && list.every((word, n) => (n % 2 === 0 ? keyword.test(word) : word === "and" || word === "or"));
   const clauseRest = text.slice(match.index + match[0].length).split(CLAUSE_BREAK)[0];
   if (EXCEPTION_NEXT.test(text.slice(match.index + match[0].length + clauseRest.length))) return false;
+  const sentenceRest = text.slice(match.index + match[0].length).split(/[!?;\n]|\.(?!\d)/)[0];
+  if (match[0].includes("rpe") && BARE_HIGH_EFFORT.test(sentenceRest)) return false;
   const tail = clauseRest.split(TAIL_STOP)[0];
   const tailWords = tail.trim().split(/\s+/).filter(Boolean);
   if (EXCEED_PHRASE.test(match[0].trim())) {
