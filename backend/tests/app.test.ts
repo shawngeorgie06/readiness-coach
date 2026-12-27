@@ -134,6 +134,41 @@ describe("createApp", () => {
     expect(denied.headers["access-control-allow-origin"]).toBeUndefined();
   });
 
+  it("does not read a body before the rate limit and sign-in check", async () => {
+    const app = createApp({
+      apiToken: "test-token",
+      apiTokenUserId: "bound-user",
+      sessionSecret: "s".repeat(32),
+      rateLimit: { windowMs: 60_000, max: 2 },
+    });
+    const post = (token: string) =>
+      request(app).post("/v1/sync").set("Authorization", `Bearer ${token}`).set("Content-Type", "application/json").send("{broken");
+
+    // Broken JSON answers 400 only once something parses it.
+    await post("wrong").expect(401);
+    await post("test-token").expect(400);
+    await post("test-token").expect(429);
+  });
+
+  it("limits signed-in bodies to 256 KB outside sync", async () => {
+    const app = createApp({ apiToken: "test-token", apiTokenUserId: "bound-user", sessionSecret: "s".repeat(32) });
+    const big = { samples: "x".repeat(300 * 1024) };
+    await request(app).post("/v1/coach/ask").set("Authorization", "Bearer test-token").send(big).expect(413);
+    // Sync accepts the size and then rejects the shape.
+    await request(app).post("/v1/sync").set("Authorization", "Bearer test-token").send(big).expect(400);
+  });
+
+  it("still reads a body on the sign-in route", async () => {
+    const app = createApp({
+      apiToken: "test-token",
+      apiTokenUserId: "bound-user",
+      sessionSecret: "s".repeat(32),
+      appleVerifier: async () => { throw new Error("bad token"); },
+    });
+    await request(app).post("/v1/auth/apple").set("Content-Type", "application/json").send("{broken").expect(400);
+    await request(app).post("/v1/auth/apple").send({ identityToken: "x" }).expect(401);
+  });
+
   it("rate-limits requests to the /v1 API surface", async () => {
     const app = createApp({
       apiTokenUserId: "test-user",

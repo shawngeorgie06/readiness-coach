@@ -1,5 +1,5 @@
 import { scoreLoad } from "./load.js";
-import { scoreRecovery } from "./recovery.js";
+import { deltaFromBaseline, scoreRecovery } from "./recovery.js";
 import { scoreSleep } from "./sleep.js";
 import type {
   Decision,
@@ -56,13 +56,12 @@ export function computeReadiness(input: ReadinessInput): ReadinessResult {
     overridesApplied.push("sleep_under_5h");
   }
 
-  const hrvDelta =
-    (input.recovery.hrvMs - input.recovery.hrvBaseline30dMs) /
-    Math.max(input.recovery.hrvBaseline30dMs, 1);
+  // Both readings must exist: a missing one is not a drop.
+  const hrvDelta = deltaFromBaseline(input.recovery.hrvMs, input.recovery.hrvBaseline30dMs);
   const rhrElevated =
-    input.recovery.restingHrBpm >
-    input.recovery.restingHrBaseline30dBpm * 1.03;
-  if (hrvDelta <= -0.2 && rhrElevated) {
+    input.recovery.restingHrBpm != null &&
+    input.recovery.restingHrBpm > input.recovery.restingHrBaseline30dBpm * 1.03;
+  if (hrvDelta != null && hrvDelta <= -0.2 && rhrElevated) {
     decision = moreConservative(decision, "recover");
     overridesApplied.push("hrv_rhr_stress");
   }

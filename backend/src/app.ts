@@ -59,12 +59,6 @@ export function createApp({
         : false,
     }),
   );
-  // Large bodies only for Health sync; keep a small default elsewhere (memory DoS).
-  app.use((req, res, next) => {
-    const limit = req.path === "/v1/sync" || req.path.startsWith("/v1/sync/") ? "50mb" : "256kb";
-    express.json({ limit })(req, res, next);
-  });
-
   // Liveness only: the platform health probe hits the root and needs a 200
   // from a process that is up. It deliberately does not touch the database --
   // that is what /health is for, and a slow query must not read as "dead".
@@ -92,9 +86,14 @@ export function createApp({
     }),
   );
 
+  // Bodies are read only after the rate limit and, on data routes, the sign-in check, so a
+  // stranger cannot make the app buffer a large upload. Only Health sync accepts large bodies.
+  const smallJson = express.json({ limit: "256kb" });
+  const syncJson = express.json({ limit: "50mb" });
+
   const verifier = appleVerifier ?? (appleBundleId ? createAppleVerifier({ bundleId: appleBundleId }) : undefined);
   if (verifier) {
-    app.use("/v1/auth", createAuthRouter({ verifier, sessionSecret, apiToken }));
+    app.use("/v1/auth", smallJson, createAuthRouter({ verifier, sessionSecret, apiToken }));
   }
 
   app.use("/v1", requireSession({ sessionSecret, apiToken, apiTokenUserId }));
@@ -104,7 +103,8 @@ export function createApp({
     if (req.method === "GET") res.set("Cache-Control", "private, no-store");
     next();
   });
-  app.use("/v1/sync", syncRouter);
+  app.use("/v1/sync", syncJson, syncRouter);
+  app.use("/v1", smallJson);
   app.use("/v1/today", todayRouter);
   app.use("/v1/history", historyRouter);
   app.use("/v1/sleep", sleepRouter);

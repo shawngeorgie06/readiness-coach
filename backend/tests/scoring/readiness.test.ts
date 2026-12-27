@@ -101,6 +101,16 @@ describe("computeReadiness", () => {
     expect(result.overridesApplied).toContain("hrv_rhr_stress");
   });
 
+  it("does not treat missing HRV as a drop when RHR is elevated", () => {
+    const result = computeReadiness({
+      ...healthy,
+      recovery: { hrvMs: null, hrvBaseline30dMs: 50, restingHrBpm: 60, restingHrBaseline30dBpm: 54 },
+    });
+
+    expect(result.overridesApplied).not.toContain("hrv_rhr_stress");
+    expect(result.decision).not.toBe("recover");
+  });
+
   it("forces recover on back-to-back high-strain days", () => {
     const result = computeReadiness({
       ...healthy,

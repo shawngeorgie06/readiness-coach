@@ -182,6 +182,21 @@ describe("backend API integration", () => {
     ).toBe(1);
   });
 
+  it("treats a day without HRV as unknown, not as zero", async () => {
+    const samples = syncPayload.samples
+      .filter((sample) => sample.hkUuid !== "hrv-current")
+      .map((sample) => (sample.hkUuid === "rhr-current" ? { ...sample, value: 62 } : sample));
+    await request(app).post("/v1/sync").set("Authorization", authorization).send({ ...syncPayload, samples }).expect(200);
+    const today = await request(app).get(`/v1/today?date=${date}`).set("Authorization", authorization).expect(200);
+
+    expect(today.body.missing).toEqual(["hrv"]);
+    expect(today.body.confidence).toBe("low");
+    expect(today.body.overridesApplied).not.toContain("hrv_rhr_stress");
+    expect(today.body.pillars.recovery.drivers[0].text).toBe("No HRV reading for this day");
+    expect(JSON.stringify(today.body)).not.toContain("0ms (");
+    expect(today.body.baselines.hrv).toMatchObject({ today: null, baseline30d: 50 });
+  });
+
   it("baselines agree with the recovery driver", async () => {
     await request(app).post("/v1/sync").set("Authorization", authorization).send(syncPayload).expect(200);
     const today = await request(app)

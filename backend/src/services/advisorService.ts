@@ -55,6 +55,32 @@ export function enforceDecisionLock(locked: Decision, body: AdvisorNoteBody): Ad
   };
 }
 
+/**
+ * The decision lock covers one word; this covers the text around it. Any part of a model-written note that
+ * recommends more than the note's decision allows is swapped for the deterministic wording. Parts are checked
+ * separately so one bad line does not cost the rest of the note.
+ */
+export async function enforceNoteWording(
+  note: AdvisorNoteBody,
+  drivers: string[],
+  guard: LockGuard = configuredLockGuard(),
+): Promise<AdvisorNoteBody> {
+  const { decision } = note;
+  if (decision === "push") return note;
+  const safe = buildTemplateNote({ decision, drivers });
+  const [why, prescription, ifIgnored] = await Promise.all([
+    guard.violatesLock(decision, note.why.join("\n")),
+    guard.violatesLock(decision, note.prescription),
+    guard.violatesLock(decision, note.ifIgnored),
+  ]);
+  return {
+    decision,
+    why: why ? safe.why : note.why,
+    prescription: prescription ? safe.prescription : note.prescription,
+    ifIgnored: ifIgnored ? safe.ifIgnored : note.ifIgnored,
+  };
+}
+
 export function buildTemplateNote(input: { decision: Decision; drivers: string[] }): AdvisorNoteBody {
   const why = input.drivers.filter((driver) => driver.trim() !== "").slice(0, 4);
   if (why.length === 0) why.push("Current data is incomplete; the recommendation remains conservative.");
@@ -162,8 +188,13 @@ const COACH_SYSTEM_PROMPT = [
 ].join(" ");
 
 /** Generate a structured note, returning the deterministic template whenever cloud generation is unavailable or invalid. */
-export async function generateAdvisorNote(today: AdvisorContext, llm: LlmClient | undefined = configuredLlm()): Promise<AdvisorNote> {
-  const fallback = buildTemplateNote({ decision: today.decision, drivers: allDrivers(today) });
+export async function generateAdvisorNote(
+  today: AdvisorContext,
+  llm: LlmClient | undefined = configuredLlm(),
+  guard?: LockGuard,
+): Promise<AdvisorNote> {
+  const drivers = allDrivers(today);
+  const fallback = buildTemplateNote({ decision: today.decision, drivers });
   if (llm == null) return { ...fallback, source: "template" };
 
   try {
@@ -176,7 +207,8 @@ export async function generateAdvisorNote(today: AdvisorContext, llm: LlmClient 
     });
     const parsed = noteSchema.safeParse(JSON.parse(content));
     if (!parsed.success) return { ...fallback, source: "template" };
-    return { ...enforceDecisionLock(today.decision, parsed.data), source: "llm" };
+    const locked = enforceDecisionLock(today.decision, parsed.data);
+    return { ...(await enforceNoteWording(locked, drivers, guard)), source: "llm" };
   } catch {
     return { ...fallback, source: "template" };
   }

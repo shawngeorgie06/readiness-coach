@@ -408,10 +408,8 @@ export async function computeScore(
     .map((sample) => sample.value)
     .filter((value): value is number => value != null);
 
-  const hrv = currentHrv ?? 0;
-  const hrvBaseline = hrvHistory.length > 0 ? average(hrvHistory, hrv || 1) : Math.max(hrv, 1);
-  const rhr = currentRhr ?? average(rhrHistory, 60);
-  const rhrBaseline = rhrHistory.length > 0 ? average(rhrHistory, rhr) : rhr;
+  const hrvBaseline = hrvHistory.length > 0 ? average(hrvHistory, 0) : null;
+  const rhrBaseline = average(rhrHistory, currentRhr ?? 60);
   const overnightHr = average(hrSamples.map((sample) => sample.value), Number.NaN);
 
   const strain28d = dailyStrain(workouts, addDays(targetStart, -28), 28);
@@ -427,7 +425,7 @@ export async function computeScore(
     });
   const baselines = buildBaselines({
     hrvToday: currentHrv ?? null,
-    hrvBaseline: hrvHistory.length > 0 ? hrvBaseline : null,
+    hrvBaseline,
     hrvDaily14: dailyLatest(hrvSamples),
     rhrToday: currentRhr ?? null,
     rhrBaseline: rhrHistory.length > 0 ? rhrBaseline : null,
@@ -450,9 +448,9 @@ export async function computeScore(
       consistencyStdHours: round(stddev(recentSleep)),
     },
     recovery: {
-      hrvMs: hrv,
+      hrvMs: currentHrv ?? null,
       hrvBaseline30dMs: hrvBaseline,
-      restingHrBpm: rhr,
+      restingHrBpm: currentRhr ?? null,
       restingHrBaseline30dBpm: rhrBaseline,
       ...(Number.isFinite(overnightHr) ? { overnightHrBpm: overnightHr } : {}),
     },
