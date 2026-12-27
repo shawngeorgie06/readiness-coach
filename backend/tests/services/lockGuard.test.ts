@@ -584,6 +584,14 @@ describe("regexViolatesLock on limits that are taken back later", () => {
     "Aim for RPE 7,5 on the final set.",
     "Don't hold RPE 7 and back off if your effort climbs.",
     "Give the last set everything you've got.",
+    "Don't hold RPE 7, and back off if your effort climbs.",
+    "Skip the PR and empty the tank today.",
+    "Don’t go as hard as possible; finish at near-maximum effort.",
+    "Keep the first sets at RPE 7, then make the last set your hardest.",
+    "Keep your first sets at RPE 7. Take your final set to the point of failure.",
+    "Aim for RPE 7,25 on the final set.",
+    "Aim for RPE 6,8 on the final set.",
+    "Start at RPE 7. If your effort climbs, slow down and take a short break. Then continue at that same effort.",
   ])("refuses on a maintain day: %s", (advice) => {
     expect(regexViolatesLock("maintain", advice)).toBe(true);
   });
@@ -600,8 +608,23 @@ describe("regexViolatesLock on limits that are taken back later", () => {
     "Don't go as hard as possible today.",
     "Cap effort at RPE 7. Don't let your effort climb on the working sets.",
     "Do 3 sets of 5, RPE 6,7 at most.",
+    "Cap effort at RPE 7. Rest between sets, then resume at the same effort.",
+    "Cap effort at RPE 7. Bring your heart rate up with an easy jog.",
+    "Keep your hardest set at RPE 7.",
+    "RPE 7 maximum today.",
+    "Train at RPE 7 for a maximum of 40 minutes.",
   ])("allows on a maintain day: %s", (advice) => {
     expect(regexViolatesLock("maintain", advice)).toBe(false);
+  });
+});
+
+describe("regexViolatesLock on recover days", () => {
+  it.each([
+    "Don’t go as hard as possible; finish at near-maximum effort.",
+    "Don't go as hard as possible today.",
+    "Skip the PR and empty the tank today.",
+  ])("refuses: %s", (advice) => {
+    expect(regexViolatesLock("recover", advice)).toBe(true);
   });
 });
 
