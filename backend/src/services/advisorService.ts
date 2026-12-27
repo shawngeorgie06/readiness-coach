@@ -106,8 +106,8 @@ const OVERRIDE_REASONS: Record<string, string> = {
   sleep_under_5h: "Under 5 hours of sleep always means Recover.",
   hrv_rhr_stress: "Heart-rate variability is well below normal while resting pulse is raised, so the call is Recover.",
   back_to_back_high_strain: "Two hard days in a row mean Recover.",
-  calibrating_cap: "Your baseline is still forming, so the call is held at Maintain.",
-  missing_recovery_cap: "A recovery reading is missing for this day, so the call is held at Maintain.",
+  calibrating_cap: "Your baseline is still forming, so the call can't be Push.",
+  missing_recovery_cap: "A recovery reading is missing for this day, so the call can't be Push.",
 };
 
 function overrideReasons(today: AdvisorContext): string[] {
@@ -224,7 +224,10 @@ export async function generateAdvisorNote(
     const parsed = noteSchema.safeParse(JSON.parse(content));
     if (!parsed.success) return { ...fallback, source: "template" };
     const locked = enforceDecisionLock(today.decision, parsed.data);
-    return { ...(await enforceNoteWording(locked, drivers, guard)), source: "llm" };
+    const note = await enforceNoteWording(locked, drivers, guard);
+    // The model may leave out what decided the call, so the override always leads.
+    const why = [...new Set([...overrideReasons(today), ...note.why])].slice(0, 4);
+    return { ...note, why, source: "llm" };
   } catch {
     return { ...fallback, source: "template" };
   }
@@ -242,6 +245,12 @@ function savedCaution(noteJson: unknown): Decision | undefined {
   return decisionSchema.safeParse((noteJson as { caution?: unknown } | null)?.caution).data;
 }
 
+/** False when a different set of overrides now decides the call, so the saved reasons no longer explain it. */
+function overridesAreCurrent(noteJson: unknown, overrides: string[]): boolean {
+  const saved = (noteJson as { overrides?: unknown } | null)?.overrides;
+  return JSON.stringify(saved ?? []) === JSON.stringify(overrides);
+}
+
 function parseStoredNote(value: unknown): AdvisorNoteBody | undefined {
   const parsed = noteSchema.safeParse(value);
   return parsed.success ? parsed.data : undefined;
@@ -251,7 +260,8 @@ function parseStoredNote(value: unknown): AdvisorNoteBody | undefined {
 export async function getAdvisorNote(userId: string, date: Date, today: AdvisorContext): Promise<AdvisorNote> {
   const existing = await prisma.advisorNote.findUnique({ where: { userId_date: { userId, date } } });
   const stored = existing == null ? undefined : parseStoredNote(existing.noteJson);
-  const outdated = existing != null && !wordingIsCurrent(existing.noteJson);
+  const outdated = existing != null &&
+    (!wordingIsCurrent(existing.noteJson) || !overridesAreCurrent(existing.noteJson, today.overridesApplied));
   if (stored != null && existing?.decision === today.decision && !outdated) {
     return { ...enforceDecisionLock(today.decision, stored), source: existing.source === "llm" ? "llm" : "template" };
   }
@@ -267,7 +277,7 @@ export async function getAdvisorNote(userId: string, date: Date, today: AdvisorC
     ? await generateAdvisorNote(today)
     : { ...buildTemplateNote({ decision, drivers: allDrivers(today) }), source: "template" as const };
   const { source, ...body } = generated;
-  const noteJson = { ...body, wordingVersion: WORDING_VERSION, ...(caution == null ? {} : { caution }) };
+  const noteJson = { ...body, wordingVersion: WORDING_VERSION, overrides: today.overridesApplied, ...(caution == null ? {} : { caution }) };
   // Store the deterministic decision separately from a note that may choose to be more conservative.
   if (existing != null) {
     await prisma.advisorNote.update({

@@ -217,7 +217,19 @@ describe("backend API integration", () => {
       overridesApplied: ["missing_recovery_cap"],
       advisor: { decision: "maintain" },
     });
-    expect(early.advisor.why[0]).toBe("A recovery reading is missing for this day, so the call is held at Maintain.");
+    expect(early.advisor.why[0]).toBe("A recovery reading is missing for this day, so the call can't be Push.");
+
+    // A note saved while something else decided Maintain is rewritten to name the missing reading.
+    const where = { userId_date: { userId: syncPayload.userId, date: new Date(`${date}T00:00:00.000Z`) } };
+    const { noteJson } = await prisma.advisorNote.findUniqueOrThrow({ where });
+    await prisma.advisorNote.update({ where, data: { noteJson: { ...(noteJson as object), why: ["Old reason"], overrides: [] } } });
+    const reread = (await request(app).get(`/v1/today?date=${date}`).set("Authorization", authorization).expect(200)).body;
+    expect(reread.advisor.why).toEqual(early.advisor.why);
+
+    // A Push saved before the cap existed is scored again by History.
+    await prisma.dailyScore.update({ where, data: { decision: "push" } });
+    const history = await request(app).get(`/v1/history?days=1&date=${date}`).set("Authorization", authorization).expect(200);
+    expect(history.body.data.at(-1)).toMatchObject({ date, decision: "maintain" });
 
     const complete = await readAfterSync(strong);
     expect(complete).toMatchObject({ decision: "push", missing: [], overridesApplied: [], advisor: { decision: "push" } });

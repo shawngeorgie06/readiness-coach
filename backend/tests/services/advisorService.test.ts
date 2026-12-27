@@ -129,9 +129,19 @@ describe("generateAdvisorNote wording", () => {
     const capped = { ...context("maintain"), overridesApplied: ["missing_recovery_cap"], missing: ["hrv"] };
     let sent = "";
     const note = await generateAdvisorNote(capped, { chat: async ({ messages }) => { sent = JSON.stringify(messages); return "{}"; } });
-    expect(note.why[0]).toBe("A recovery reading is missing for this day, so the call is held at Maintain.");
+    expect(note.why[0]).toBe("A recovery reading is missing for this day, so the call can't be Push.");
     expect(sent).toContain(note.why[0]);
     expect(sent + JSON.stringify(note)).not.toContain("missing_recovery_cap");
+  });
+
+  it("adds the override to a model note that leaves it out", async () => {
+    const note = await generateAdvisorNote(
+      { ...context("maintain"), overridesApplied: ["missing_recovery_cap"], missing: ["hrv"] },
+      llm({ decision: "maintain", why: ["a", "b", "c", "d"], prescription: "Easy ride", ifIgnored: "Tired tomorrow" }),
+      { violatesLock: async () => false },
+    );
+    expect(note.source).toBe("llm");
+    expect(note.why).toEqual(["A recovery reading is missing for this day, so the call can't be Push.", "a", "b", "c"]);
   });
 
   it("leaves a push note alone", async () => {

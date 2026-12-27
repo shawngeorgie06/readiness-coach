@@ -629,7 +629,12 @@ export async function getReadinessHistory(
   const inputs = await historyInputs(userId, dates, tzOffsetMinutes);
   const stored = new Map(existing
     .map((score) => [score.date.toISOString().slice(0, 10), score] as const)
-    .filter(([iso, score]) => inputs.get(iso)?.hrvMs != null || !scoredMissingHrvAsZero(score.drivers)));
+    .filter(([iso, score]) => {
+      const day = inputs.get(iso);
+      // Saved before a missing recovery reading ruled out Push.
+      if (score.decision === "push" && (day?.hrvMs == null || day.restingHrBpm == null)) return false;
+      return day?.hrvMs != null || !scoredMissingHrvAsZero(score.drivers);
+    }));
 
   // A pending night has no point of its own, even if a read with another time zone has already saved a score for it.
   const settled = dates.filter((iso) =>
