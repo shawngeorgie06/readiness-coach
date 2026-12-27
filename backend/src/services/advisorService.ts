@@ -101,12 +101,31 @@ export function buildTemplateNote(input: { decision: Decision; drivers: string[]
   return { decision: input.decision, why, prescription, ifIgnored };
 }
 
+/** Plain words for each scoring override, so a note never shows an internal code. */
+const OVERRIDE_REASONS: Record<string, string> = {
+  sleep_under_5h: "Under 5 hours of sleep always means Recover.",
+  hrv_rhr_stress: "Heart-rate variability is well below normal while resting pulse is raised, so the call is Recover.",
+  back_to_back_high_strain: "Two hard days in a row mean Recover.",
+  calibrating_cap: "Your baseline is still forming, so the call can't be Push.",
+  missing_recovery_cap: "A recovery reading is missing for this day, so the call can't be Push.",
+};
+
+function overrideReasons(today: AdvisorContext): string[] {
+  return today.overridesApplied.map((code) => OVERRIDE_REASONS[code] ?? code);
+}
+
+/** Put the overrides first, without repeating one the model copied. */
+function withOverridesFirst(why: string[], today: AdvisorContext): string[] {
+  return [...new Set([...overrideReasons(today), ...why])].slice(0, 4);
+}
+
+/** Overrides come first: they decided the call, and a fixed note shows only the first four reasons. */
 function allDrivers(today: AdvisorContext): string[] {
   return [
+    ...overrideReasons(today),
     ...today.pillars.sleep.drivers.map(driverText),
     ...today.pillars.recovery.drivers.map(driverText),
     ...today.pillars.load.drivers.map(driverText),
-    ...today.overridesApplied,
     ...today.missing.map((name) => `Missing ${name} data`),
   ];
 }
@@ -141,7 +160,7 @@ function metricSummary(today: AdvisorContext) {
     pillars: Object.fromEntries(
       Object.entries(today.pillars).map(([name, pillar]) => [name, { score: pillar.score, drivers: pillar.drivers.map(driverText) }]),
     ),
-    overridesApplied: today.overridesApplied,
+    overridesApplied: overrideReasons(today),
     missing: today.missing,
     ...(baselines == null
       ? {}
@@ -210,14 +229,16 @@ export async function generateAdvisorNote(
     const parsed = noteSchema.safeParse(JSON.parse(content));
     if (!parsed.success) return { ...fallback, source: "template" };
     const locked = enforceDecisionLock(today.decision, parsed.data);
-    return { ...(await enforceNoteWording(locked, drivers, guard)), source: "llm" };
+    const note = await enforceNoteWording(locked, drivers, guard);
+    // The model may leave out what decided the call, so the override always leads.
+    return { ...note, why: withOverridesFirst(note.why, today), source: "llm" };
   } catch {
     return { ...fallback, source: "template" };
   }
 }
 
 /** Saved with each note. Raise it when the wording or its checks change, so older notes are replaced on read. */
-const WORDING_VERSION = 2;
+const WORDING_VERSION = 3;
 
 function wordingIsCurrent(noteJson: unknown): boolean {
   return (noteJson as { wordingVersion?: unknown } | null)?.wordingVersion === WORDING_VERSION;
@@ -226,6 +247,24 @@ function wordingIsCurrent(noteJson: unknown): boolean {
 /** The cautious choice carried over from the day's first note. Kept apart from the note, whose decision can go lower with the score. */
 function savedCaution(noteJson: unknown): Decision | undefined {
   return decisionSchema.safeParse((noteJson as { caution?: unknown } | null)?.caution).data;
+}
+
+/**
+ * The recovery readings that were missing when a note was written. Sleep and the overrides stay out: they depend on each
+ * client's sleep window, so two clients sharing the day's note would keep rewriting it.
+ */
+function noteBasis(today: AdvisorContext): string[] {
+  return today.missing.filter((name) => name === "hrv" || name === "resting_heart_rate");
+}
+
+/** False when those have changed since the note was saved, so its reasons may no longer be true. */
+function basisIsCurrent(noteJson: unknown, today: AdvisorContext): boolean {
+  return JSON.stringify((noteJson as { basis?: unknown } | null)?.basis) === JSON.stringify(noteBasis(today));
+}
+
+/** Whether the note was written under the overrides that apply to this read. */
+function overridesMatch(noteJson: unknown, today: AdvisorContext): boolean {
+  return JSON.stringify((noteJson as { overrides?: unknown } | null)?.overrides) === JSON.stringify(today.overridesApplied);
 }
 
 function parseStoredNote(value: unknown): AdvisorNoteBody | undefined {
@@ -237,9 +276,16 @@ function parseStoredNote(value: unknown): AdvisorNoteBody | undefined {
 export async function getAdvisorNote(userId: string, date: Date, today: AdvisorContext): Promise<AdvisorNote> {
   const existing = await prisma.advisorNote.findUnique({ where: { userId_date: { userId, date } } });
   const stored = existing == null ? undefined : parseStoredNote(existing.noteJson);
-  const outdated = existing != null && !wordingIsCurrent(existing.noteJson);
+  const outdated = existing != null &&
+    (!wordingIsCurrent(existing.noteJson) || !basisIsCurrent(existing.noteJson, today));
   if (stored != null && existing?.decision === today.decision && !outdated) {
-    return { ...enforceDecisionLock(today.decision, stored), source: existing.source === "llm" ? "llm" : "template" };
+    const note = enforceDecisionLock(today.decision, stored);
+    // Saved text may explain an override in the model's own words. When other overrides apply to this read, it gets the
+    // fixed wording at the same decision. That is not saved, so clients with different sleep windows keep one shared note.
+    if (!overridesMatch(existing.noteJson, today)) {
+      return { ...buildTemplateNote({ decision: note.decision, drivers: allDrivers(today) }), source: "template" };
+    }
+    return { ...note, source: existing.source === "llm" ? "llm" : "template" };
   }
 
   // An outdated note, or one for a score that has since moved, loses its text. If the model chose to be more cautious
@@ -253,7 +299,7 @@ export async function getAdvisorNote(userId: string, date: Date, today: AdvisorC
     ? await generateAdvisorNote(today)
     : { ...buildTemplateNote({ decision, drivers: allDrivers(today) }), source: "template" as const };
   const { source, ...body } = generated;
-  const noteJson = { ...body, wordingVersion: WORDING_VERSION, ...(caution == null ? {} : { caution }) };
+  const noteJson = { ...body, wordingVersion: WORDING_VERSION, basis: noteBasis(today), overrides: today.overridesApplied, ...(caution == null ? {} : { caution }) };
   // Store the deterministic decision separately from a note that may choose to be more conservative.
   if (existing != null) {
     await prisma.advisorNote.update({

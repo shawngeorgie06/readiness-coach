@@ -42,6 +42,6 @@ describe("scoreRecovery", () => {
   it("does not call the resting pulse normal when it was not recorded", () => {
     const result = scoreRecovery({ ...normalDay, restingHrBpm: null });
     expect(result.score).toBe(scoreRecovery(normalDay).score);
-    expect(result.drivers.some((d) => d.text === "Recovery steady")).toBe(false);
+    expect(result.drivers.map((d) => d.text)).toEqual(["HRV 50ms · normal for you", "No resting pulse for this day"]);
   });
 });

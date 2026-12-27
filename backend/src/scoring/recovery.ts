@@ -10,7 +10,7 @@ export function deltaFromBaseline(today: number | null, baseline: number | null)
 }
 
 export function scoreRecovery(input: RecoveryInput): PillarScore {
-  // A missing reading scores the same as a normal day: it is not evidence either way.
+  // A missing reading scores the same as a normal day: it is not evidence either way. computeReadiness caps the decision.
   const hrvDelta = deltaFromBaseline(input.hrvMs, input.hrvBaseline30dMs);
   // +20% HRV → ~100, -20% → ~0 on this component
   const hrvScore = clamp(50 + (hrvDelta ?? 0) * 250);
@@ -49,7 +49,12 @@ export function scoreRecovery(input: RecoveryInput): PillarScore {
       detail: `Heart-rate variability is ${input.hrvMs.toFixed(0)}ms vs your 30-day average of ${input.hrvBaseline30dMs.toFixed(0)}ms (${hrvPct >= 0 ? "+" : ""}${hrvPct.toFixed(0)}%). Higher usually means more recovered.`,
     });
   }
-  if (input.restingHrBpm != null && rhrDelta != null && rhrDelta > 0.03) {
+  if (input.restingHrBpm == null) {
+    drivers.push({
+      text: "No resting pulse for this day",
+      detail: "No resting heart rate was recorded for this day, so it neither raised nor lowered the score.",
+    });
+  } else if (rhrDelta != null && rhrDelta > 0.03) {
     drivers.push({
       text: `Resting pulse ${input.restingHrBpm.toFixed(0)} · elevated`,
       detail: `Resting heart rate ${input.restingHrBpm.toFixed(0)} bpm is above your ${input.restingHrBaseline30dBpm.toFixed(0)} bpm baseline — often a sign of fatigue or oncoming illness.`,

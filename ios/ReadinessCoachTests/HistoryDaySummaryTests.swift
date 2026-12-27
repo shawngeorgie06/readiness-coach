@@ -40,6 +40,26 @@ final class HistoryDaySummaryTests: XCTestCase {
         XCTAssertEqual(summary.pillarAccessibilityLabel(.load), "Load 64 of 100, 25 percent of readiness")
     }
 
+    func testDaySummarySaysWhenAMissingReadingHeldTheCallBack() {
+        func note(_ readiness: Double, _ decision: Decision, hrv: Double?, pulse: Double?,
+                  calibrating: Bool = false, strain: Double? = 0) -> String? {
+            var day = point("2026-10-03", readiness, decision, calibrating: calibrating)
+            day.hrvMs = hrv
+            day.restingHrBpm = pulse
+            day.strain = strain
+            return DaySummary(day).note
+        }
+        XCTAssertEqual(note(92, .maintain, hrv: 60, pulse: nil), "No resting pulse reading for this day, so it couldn't be Push")
+        XCTAssertEqual(note(92, .maintain, hrv: nil, pulse: nil), "No HRV or resting pulse reading for this day, so it couldn't be Push")
+        XCTAssertEqual(note(92, .maintain, hrv: nil, pulse: 52, calibrating: true),
+                       "No HRV reading for this day, so it couldn't be Push\nCalibrating — your baseline was still forming")
+        // The score alone made these calls, nothing was missing, or an older response didn't say.
+        XCTAssertNil(note(68, .maintain, hrv: 60, pulse: nil))
+        XCTAssertNil(note(92, .recover, hrv: 60, pulse: nil))
+        XCTAssertNil(note(92, .maintain, hrv: 60, pulse: 52))
+        XCTAssertNil(note(92, .maintain, hrv: nil, pulse: nil, strain: nil))
+    }
+
     /// The summary is read-only by construction: it can't reach the network,
     /// the store or the coach.
     func testDaySummaryViewHasNoNetworkStoreOrCoachAccess() throws {

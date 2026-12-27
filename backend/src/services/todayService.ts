@@ -648,11 +648,14 @@ export async function getReadinessHistory(
     const row = stored.get(iso);
     const dayInputs = inputs.get(iso) ?? { sleepHours: null, hrvMs: null, restingHrBpm: null, strain: 0 };
     if (row) {
+      // The row may be from before a missing recovery reading ruled out Push. Only the call is capped: scoring the day
+      // again would use this reader's time zone, which can count that night's sleep differently.
+      const capped = row.decision === "push" && (dayInputs.hrvMs == null || dayInputs.restingHrBpm == null);
       data.push({
         ...dayInputs,
         date: iso,
         readiness: row.readiness,
-        decision: row.decision as ReadinessHistoryPoint["decision"],
+        decision: capped ? "maintain" : row.decision as ReadinessHistoryPoint["decision"],
         sleepScore: row.sleepScore,
         recoveryScore: row.recoveryScore,
         loadScore: row.loadScore,
