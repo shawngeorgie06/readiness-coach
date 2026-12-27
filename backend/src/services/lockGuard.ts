@@ -84,6 +84,8 @@ const TO = String.raw`\s*(?:[-‐‑–—−]|to|or|and)\s*`;
 const JOIN = String.raw`(?:[^\w,.!?]|\b(?:of|at|is|be|around|about|up|to|target|between|from|should|can|may|reach|hit)\b)*`;
 const MEASURE = String.raw`(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|days?|weeks?|k|km|kilomet(?:er|re)s?|met(?:er|re)s?|mi|miles?)\b`;
 const COUNTED = String.raw`(?:${MEASURE}|(?:am|pm|reps?|repetitions?|sets?|rounds?|times|laps?|steps?|breaths?|exercises?|singles|doubles|triples|strides?|squats?|lunges?|push-?ups?|pull-?ups?|curls?|kgs?|lbs?|pounds?|glasses|cups?|oz|ounces|lit(?:er|re)s?|bpm|points?|(?:each|per) (?:side|leg|arm|hand|foot))\b)`;
+/** "8 squats", "8 bodyweight squats", "10 single-leg Romanian deadlifts": plural exercises, with only describing words between. */
+const EXERCISES = String.raw`(?:(?!(?:on|for|at|in|per|each|every|the|your|this|these|last|final|top|effort|exertion|intensity|rpe|and|then|to|with|of|or|if|when|as|by|until|is|during|after|before)\b)[a-z][a-z’'-]*\s){0,3}(?:[a-z]+-)?(?:squats|lunges|deadlifts|(?:push|pull|chin|sit|step|press)[\s-]?ups|curls|presses|rows|dips|burpees|planks|crunches|raises|extensions|flyes|swings|thrusts|thrusters|bridges|jumps|pulldowns|shrugs|cleans|snatches|climbers|kickbacks|throws|slams)\b`;
 /** The figure belongs to "RPE" itself, alone or as the start of a range. */
 const AFTER_RPE = new RegExp(String.raw`\brpe${JOIN}$`);
 /** The second figure of a range: "RPE 6 to 8", "RPE between 6 and 8". */
@@ -96,7 +98,7 @@ const SCALE_END = /(?:\d\s?\/\s?|\b(?:out|\d) of |\b[01]\s?(?:[-–—]|to)\s?)$
 /** Sets, reps and times: "3x8", "sets of 8", "7:10", "in bed by 10". */
 const COUNT_BEFORE = /(?:(?:\d\s?[x×]\s?|\bsets? of )(?:\d+\s?(?:[-–—]|to|or)\s?)?|\d:|\b(?:bed|asleep|sleep) (?:by|before|at) )$/;
 const COUNT_AFTER = new RegExp(
-  String.raw`^\+?(?:${TO}\d+(?:\.\d+)?)?(?::\d|\s?%|\s?[x×]\s?\d|th\b|\s?(?:@|at)\s?rpe\s?\d|[\s-]?(?:(?:easy|light|moderate|total|working|controlled|slow|more)\s)?${COUNTED})`,
+  String.raw`^\+?(?:${TO}\d+(?:\.\d+)?)?(?::\d|\s?%|\s?[x×]\s?\d|th\b|\s?(?:@|at)\s?rpe\s?\d|[\s-]?(?:(?:easy|light|moderate|total|working|controlled|slow|more)\s)?${COUNTED}|\s${EXERCISES})`,
 );
 /** The figure is put on the effort scale by what follows it. */
 const RATED_AFTER = /^\+?(?:\s?\/\s?10\b| (?:out )?of (?:a )?10\b|[\s-]?(?:level )?(?:effort|exertion|intensity|difficulty)\b| (?:on|in) (?:(?:an?|the|your) )?(?:(?:[^\s.!?;,]+ ){0,5}scale\b|rpe\b(?! ?\d)))/;
@@ -144,8 +146,8 @@ function namesHighRpe(advice: string): boolean {
     // "RPE8", "9RPE", "RPEs of 9".
     .replace(/\brpes?(?=\d|\b)/g, "rpe ")
     .replace(/(\d)rpes?\b/g, "$1 rpe ")
-    // "7,5" with a decimal comma. Other endings could be a list: "RPE 6,8".
-    .replace(/(?<![\d.,])(\d),(25|50?|75)(?![\d,])/g, "$1.$2")
+    // "7,5" with a decimal comma. After 7 any digit counts, since that goes over; otherwise it could be a list: "RPE 6,8".
+    .replace(/(?<![\d.,])(?:(\d),(25|50?|75)|(7),(\d))(?![\d,])/g, (_, a, b, seven, digit) => (seven ? `${seven}.${digit}` : `${a}.${b}`))
     .replace(NUMBER_WORD, (word) => String(NUMBER_WORDS.indexOf(word)))
     .replace(/(\d) point (?=\d)/g, "$1.")
     .replace(/(\d)(?: and a half| 1\/2)\b/g, "$1.5")
