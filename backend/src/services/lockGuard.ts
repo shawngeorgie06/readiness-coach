@@ -111,7 +111,7 @@ const EFFORT_LABEL = /\b(?:target|goal|planned|working|top|final|peak) (?:effort
  * squats at RPE 6". "8 Reps: 5" starts a new label instead, and "8 step-ups" is an exercise.
  */
 const REPS_NEXT = new RegExp(
-  String.raw`^\+?(?:${TO}\d+)?(?:\s?[x×]\s?\d|[\s-](?:${EXERCISE_KIND}(?:,? and |, |\s)){0,5}(?:reps?|repetitions?|sets?|rounds?|laps?|lengths?|steps?|strides?|(?:deep )?breaths?|kgs?|lbs?|pounds?)\b(?! max| ?[:=]|[\s-]ups?\b))`,
+  String.raw`^\+?(?:${TO}\d+)?(?:\s?[x×]\s?\d|[\s-](?:${EXERCISE_KIND}(?:,? and |, |\s)){0,5}(?:reps?|repetitions?|sets?|rounds?|laps?|lengths?|steps|step(?![\s-]ups?\b)|strides?|(?:deep )?breaths?|kgs?|lbs?|pounds?)\b(?! max| ?[:=]))`,
 );
 /** "Target effort: 8 squats per side at RPE 6" gives the effort itself, with only the count in between: "8 per side after a prep set at RPE 6" doesn't. */
 const OWN_RPE_NEXT = new RegExp(

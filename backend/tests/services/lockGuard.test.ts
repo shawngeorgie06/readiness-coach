@@ -632,6 +632,7 @@ describe("regexViolatesLock on limits that are taken back later", () => {
     "Target effort: 8 reps of goblet squats at RPE 6.",
     "Target effort: 8 slow controlled reps of goblet squats at RPE 6.",
     "Target effort: 8-10 slow, controlled reps at RPE 6.",
+    "For goblet squats, target effort: 8 reps up to RPE 6. Rest 60 seconds between sets.",
     "For your swim, target effort: 8 laps at RPE 6. Rest 30 seconds between laps.",
     "For lateral band walks, target effort: 8 steps per side at RPE 6.",
     "Target effort: 8 reps on each side at RPE 6.",
