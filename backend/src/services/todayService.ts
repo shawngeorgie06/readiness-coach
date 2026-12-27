@@ -629,12 +629,7 @@ export async function getReadinessHistory(
   const inputs = await historyInputs(userId, dates, tzOffsetMinutes);
   const stored = new Map(existing
     .map((score) => [score.date.toISOString().slice(0, 10), score] as const)
-    .filter(([iso, score]) => {
-      const day = inputs.get(iso);
-      // Saved before a missing recovery reading ruled out Push.
-      if (score.decision === "push" && (day?.hrvMs == null || day.restingHrBpm == null)) return false;
-      return day?.hrvMs != null || !scoredMissingHrvAsZero(score.drivers);
-    }));
+    .filter(([iso, score]) => inputs.get(iso)?.hrvMs != null || !scoredMissingHrvAsZero(score.drivers)));
 
   // A pending night has no point of its own, even if a read with another time zone has already saved a score for it.
   const settled = dates.filter((iso) =>
@@ -653,11 +648,14 @@ export async function getReadinessHistory(
     const row = stored.get(iso);
     const dayInputs = inputs.get(iso) ?? { sleepHours: null, hrvMs: null, restingHrBpm: null, strain: 0 };
     if (row) {
+      // The row may be from before a missing recovery reading ruled out Push. Only the call is capped: scoring the day
+      // again would use this reader's time zone, which can count that night's sleep differently.
+      const capped = row.decision === "push" && (dayInputs.hrvMs == null || dayInputs.restingHrBpm == null);
       data.push({
         ...dayInputs,
         date: iso,
         readiness: row.readiness,
-        decision: row.decision as ReadinessHistoryPoint["decision"],
+        decision: capped ? "maintain" : row.decision as ReadinessHistoryPoint["decision"],
         sleepScore: row.sleepScore,
         recoveryScore: row.recoveryScore,
         loadScore: row.loadScore,

@@ -228,10 +228,11 @@ describe("backend API integration", () => {
     expect(reread.advisor).toEqual(early.advisor);
     expect(await prisma.advisorNote.findUniqueOrThrow({ where })).toEqual(saved);
 
-    // A Push saved before the cap existed is scored again by History.
-    await prisma.dailyScore.update({ where, data: { decision: "push" } });
+    // History caps a Push saved before the cap existed, and keeps its score whatever this reader's time zone would give.
+    const old = await prisma.dailyScore.update({ where, data: { decision: "push", readiness: 92 } });
     const history = await request(app).get(`/v1/history?days=1&date=${date}`).set("Authorization", authorization).expect(200);
-    expect(history.body.data.at(-1)).toMatchObject({ date, decision: "maintain" });
+    expect(history.body.data.at(-1)).toMatchObject({ date, decision: "maintain", readiness: 92 });
+    expect(await prisma.dailyScore.findUniqueOrThrow({ where })).toEqual(old);
 
     const complete = await readAfterSync(strong);
     expect(complete).toMatchObject({ decision: "push", missing: [], overridesApplied: [], advisor: { decision: "push" } });
@@ -304,6 +305,10 @@ describe("backend API integration", () => {
     expect(uncapped.advisor.why.join("\n")).not.toMatch(/caps you|can't be Push/);
     expect((await read(-420)).advisor.why).toEqual(why);
     expect(await prisma.advisorNote.findUniqueOrThrow({ where })).toEqual(saved);
+
+    // Advice more cautious than the call holds for both.
+    await prisma.advisorNote.update({ where, data: { noteJson: { ...(saved.noteJson as object), decision: "recover" } } });
+    expect((await read(0)).advisor.decision).toBe("recover");
   });
 
   it("scores a saved day again when missing HRV was counted as zero", async () => {
