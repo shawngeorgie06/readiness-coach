@@ -42,8 +42,20 @@ const OVER_SEVEN = String.raw`(?:7\.0*[1-9]\d*|(?:8|9|10)(?:\.\d+)?)(?!\.?\d)`;
 /** "RPE 8", "RPE: 8", "RPE of about 8". */
 const RPE = String.raw`\brpe(?:\s*(?:[:=~(]|of|at|is|around|about|up to|target))*\s*`;
 /** In "RPE 5 – 10 minutes" the second number is a length of time, not effort. */
-const NOT_A_QUANTITY = String.raw`(?!\s?(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|days?|weeks?|reps?|k|km|kilomet(?:er|re)s?|met(?:er|re)s?|mi|miles?)\b)`;
-const HIGH_RPE = String.raw`${RPE}(?:${OVER_SEVEN}|\d+(?:\.\d+)?\s*(?:[-‐‑–—−]|to|or)\s*${OVER_SEVEN}${NOT_A_QUANTITY})|\b(?:between rpe|rpe between)\s+\d+(?:\.\d+)?\s+and\s+${OVER_SEVEN}`;
+const UNITS = String.raw`s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|days?|weeks?|k|km|kilomet(?:er|re)s?|met(?:er|re)s?|mi|miles?`;
+const NOT_A_QUANTITY = String.raw`(?![\s-]?(?:${UNITS})\b)`;
+/** Further from "RPE", a number is more likely to be something else ("keep RPE low for 8 sets"). */
+const NOT_ANOTHER_COUNT = String.raw`(?!:\d|\s?%|[\s-]?(?:${UNITS}|am|pm|reps?|sets?|rounds?|kgs?|lbs?)\b)`;
+const TO = String.raw`\s*(?:[-‐‑–—−]|to|or)\s*`;
+const HIGH_RPE = [
+  // "RPE 8", "RPE 7-8"
+  String.raw`${RPE}(?:${OVER_SEVEN}|\d+(?:\.\d+)?${TO}${OVER_SEVEN}${NOT_A_QUANTITY})`,
+  String.raw`\b(?:between rpe|rpe between)\s+\d+(?:\.\d+)?\s+and\s+${OVER_SEVEN}`,
+  // The first number after it in the sentence: "RPE ≥ 8", "RPE should reach 7 to 8"
+  String.raw`\brpe[^\d.;!?\n]{0,40}(?:[2-7](?:\.\d+)?${TO})?${OVER_SEVEN}${NOT_ANOTHER_COUNT}`,
+  // "8.5 RPE", "8/10 RPE", but not the reps in "3x8 RPE 6"
+  String.raw`(?<![\d./])${OVER_SEVEN}(?:\s?\/\s?10)?[\s-]{0,3}rpe\b(?![^\d.;!?\n]{0,40}\d)`,
+].join("|");
 const RECOVER_WORDS = String.raw`\b(?:prs?|personal records?|hard|push|max(?:imal)?|all.out|hiit|sprints?|heavy|intervals?|tempo|threshold|races?|1rm|one.rep max|to failure|amrap|as many reps as)\b`;
 const MAINTAIN_WORDS = String.raw`\b(?:prs?|personal records?|max(?:imal)?|1rm|one.rep max|all.out|hard sessions?|heavy|to failure|amrap|as many reps as)\b`;
 // Advice that sets a ceiling and then says to go past it ("stay below 90%, then add weight to exceed that limit").
@@ -74,13 +86,13 @@ const VERB_FORMS = new Set(["sprint", "race", "push", "max", "hard", "pr"]);
  */
 const COMPARATIVE = /^(?:below|under|less than)$/;
 const isLowCeiling = (keyword: string) => /^\D?90\s?%$/.test(keyword.trim());
-/** A longer clause is never read as a warning, which also keeps the work per keyword bounded on very long advice. */
+/** A longer clause is never read as a warning, which also keeps very long advice quick to check. */
 const MAX_CLAUSE = 300;
 const TAIL_STOP = /\b(?:and|or|then)\b/;
 const EXCEED_PHRASE = new RegExp(`^${EXCEED_LIMIT}$`);
 const SENTENCE_END = /[.!?;\n]/;
 /** "Avoid RPE 8, except on your last set": an exception right after the clause takes the warning back. */
-const EXCEPTION_NEXT = /^[\s,:()—–-]*(?:except|excepting|excluding|unless|until|till|save for|save on|apart from|aside from|other than|outside of|barring|minus|but for|but not|only|with\s+(?:the\s+|an\s+|one\s+)?(?:sole\s+|single\s+|only\s+)?exceptions?)\b/;
+const EXCEPTION_NEXT = /^[\s,:()—–-]*(?:except|excepting|excluding|unless|until|till|save for|save on|apart from|aside from|other than|outside of|barring|minus|but for|but not|only|with\s+(?:the\s+|an\s+|(?:one|1)\s+)?(?:sole\s+|single\s+|only\s+)?exceptions?)\b/;
 const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 /** An effort can be spelled out: "RPE nine", "RPE six to nine". */
 const NUMBER_WORD = new RegExp(String.raw`\b(?:${NUMBER_WORDS.join("|")})\b`, "g");

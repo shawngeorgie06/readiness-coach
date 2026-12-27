@@ -50,6 +50,12 @@ describe("regexViolatesLock", () => {
     "Aim for RPE 7.5ish on the final set.",
     "Aim for RPE 6-8.5ish on the final set.",
     "Aim for RPE 9ish.",
+    "Take the final set to 8.5 RPE.",
+    "Finish at 8/10 RPE.",
+    "Work at 7-8 RPE.",
+    "Target RPE ≥ 8 for the final set.",
+    "Your RPE should reach 7 to 8 by the end.",
+    "Do five RPE 7–8 reps.",
   ])("refuses any RPE figure over 7, warnings included: %s", (advice) => {
     expect(regexViolatesLock("maintain", advice)).toBe(true);
     expect(regexViolatesLock("recover", advice)).toBe(true);
@@ -61,6 +67,7 @@ describe("regexViolatesLock", () => {
 
   it("reads an exception after a warning", () => {
     expect(regexViolatesLock("maintain", "Skip heavy lifting, unless you feel good.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Avoid heavy lifting, with one exception: the final set.")).toBe(true);
     expect(regexViolatesLock("maintain", "Skip heavy lifting, but do walk.")).toBe(false);
   });
 
@@ -117,6 +124,11 @@ describe("regexViolatesLock", () => {
     expect(regexViolatesLock("maintain", "Keep effort at RPE 5 – 10 minutes is enough.")).toBe(false);
     expect(regexViolatesLock("maintain", "Row at RPE 6 - 8.5 km is plenty.")).toBe(false);
     expect(regexViolatesLock("maintain", "Row at RPE 6 - 10k is plenty.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Squat 3x8 RPE 6.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Do 8 reps, RPE 7.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Stay at RPE 6/10 for 8 sets.")).toBe(false);
+    expect(regexViolatesLock("maintain", "On the RPE scale (1-10), aim for 6.")).toBe(false);
+    expect(regexViolatesLock("maintain", "Keep RPE low for a 10-minute jog, then sleep 8 hours.")).toBe(false);
     expect(regexViolatesLock("maintain", "Keep all sets below 90% today.")).toBe(false);
     expect(regexViolatesLock("maintain", "Run 90% of your normal weekly mileage.")).toBe(false);
     expect(regexViolatesLock("recover", "Don't do any intervals or sprints.")).toBe(false);
