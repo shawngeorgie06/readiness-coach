@@ -85,6 +85,26 @@ describe("regexViolatesLock", () => {
     expect(regexViolatesLock("recover", "Avoid intervals and sprints and tempo work. Walk instead.")).toBe(false);
   });
 
+  it("keeps an RPE warning from hiding a high effort given without the word RPE", () => {
+    for (const rest of [
+      ", but finish at 9–10 today.", ", but finish at 7–8.", ". Take the last set to 10.", "; take the last set to 10.",
+      ", but take the last set above 8.", ". Make it 8.5 on the final set.", ", but take your sets of 5 to 10.",
+      ". Finish with a 9/10 effort.", ", but take the last set to 10, then rest 90 seconds.",
+    ]) {
+      for (const warning of ["Avoid RPE 8–9", "Avoid RPE 8"]) {
+        expect(regexViolatesLock("maintain", warning + rest), warning + rest).toBe(true);
+      }
+    }
+    expect(regexViolatesLock("maintain", "Take the last set to 10. Otherwise, avoid RPE 8.")).toBe(true);
+    for (const rest of [
+      ", and start with an 8-minute warm-up.", ", and cycle at 8 a.m.", ". Do 3 sets of 10.", ". Do 3x8 at RPE 6.",
+      ". Do 8 to 10 reps.", ". Do 3 sets of 8-10 reps.", ". Walk 10,000 steps.", ". Sleep 8 hours and be in bed by 10.",
+      ". Start at 8:30.", ". Rest 9–10 minutes.", ". Keep it to RPE 6-7.",
+    ]) {
+      expect(regexViolatesLock("maintain", "Avoid RPE 8–9" + rest), rest).toBe(false);
+    }
+  });
+
   it("catches plural forms", () => {
     expect(regexViolatesLock("recover", "Do sprints today.")).toBe(true);
     expect(regexViolatesLock("maintain", "Chase some PRs today.")).toBe(true);
