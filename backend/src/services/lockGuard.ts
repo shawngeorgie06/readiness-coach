@@ -97,15 +97,26 @@ const COUNT_BEFORE = /(?:\d\s?[x×]\s?|\bsets? of |\d:|\b(?:bed|asleep|sleep) (?
 const COUNT_AFTER = new RegExp(
   String.raw`^\+?(?:${TO}\d+(?:\.\d+)?)?(?::\d|\s?%|\s?[x×]\s?\d|th\b|\s?(?:@|at)\s?rpe\s?\d|[\s-]?(?:(?:easy|light|moderate|total|working|controlled|slow|more)\s)?${COUNTED})`,
 );
-/** Seven itself is allowed, but not as a floor: "RPE > 7", "RPE above 7", "7+", "7 or higher". */
-const ABOVE = /(?:[>≥]\s?=?|\b(?:above|over|past|beyond|exceed(?:s|ing)?|(?:more|higher|greater|harder) than))\s*(?:an?\s)?$/;
-const OR_ABOVE = /^\s?(?:\+|-?\s?plus\b|(?:or|and) (?:higher|above|more|up|over|harder|beyond)\b)/;
-/** "Don't let RPE go above 7", "RPE no higher than 7". */
-const HELD_DOWN = /(?:\b(?:no|not|never|nothing|avoid|without|cannot)\b|n['’]t\b)[^.!?;:]*$/;
+/** Seven itself is allowed, but not as a floor: "RPE > 7", "go above RPE 7", "at least RPE 7", "no lower than 7". */
+const ABOVE = new RegExp(
+  String.raw`(?:[>≥]\s?=?|\b(?:above|over|past|beyond|exceed(?:s|ed|ing)?|surpass(?:es|ed|ing)?|at least|at the least|minimum|min|floor|upwards?|north|up from|(?:more|higher|greater|harder|less|lower|easier) than|(?:not|never|don[’']t|no) (?:\w+ ){0,2}(?:below|under)))(?:[^\w.!?;]|\b(?:an?|the|your|of|is|at|around|about|rpe|effort|level)\b)*$`,
+);
+/** "7+", "7 or higher", "7 minimum". */
+const OR_ABOVE = /^(?:\s?\/\s?10| out of 10)?(?:\s?\+|\s?-?\s?plus\b|,? (?:or|and) (?:higher|above|more|up|upwards?|over|harder|beyond|better)\b|,? (?:at (?:an? |the )?(?:least|minimum)|(?:as )?(?:a|the|your) (?:minimum|floor)|minimum|min\b|upwards?|up\b))/;
+/**
+ * The only ways "above 7" is read as a ceiling: "no higher than RPE 7", "don't go above 7", "don't let RPE rise above 7",
+ * with nothing after it that could take it back ("until the last set").
+ */
+const CEILING_BEFORE = /\b(?:(?:no|not|nothing|never) (?:higher|harder|more|greater|above|over|past|beyond)(?: than)?|(?:don[’']t|do not|never|avoid|without) (?:(?:go|going|push|pushing|get|getting|work|working|train|training) |(?:let|letting) (?:your |the )?(?:rpe|effort|it) (?:go|rise|get|climb|creep|drift) )?(?:above|over|past|beyond|exceed|exceeding|higher than|harder than)) (?:an? )?(?:rpe )?(?:of )?$/;
+const CEILING_AFTER = /^(?:\s?\/\s?10| out of 10)?(?: (?:today|tonight|at any point|on any (?:set|lift|exercise)))?\s?(?:[.!;,]|$)/;
+/** Effort put in everyday words: "8 out of 10", "a 9/10 effort", "effort at 8", "an 8 effort". */
+const EFFORT_SCALE = new RegExp(
+  String.raw`\brpe\b|\d\s?(?:\/|out of|of)\s?(?:a )?10\b(?! (?:nights?|days?|times|sessions?|weeks?|workouts?)\b)|\bscale\b|\b(?:effort|exertion|intensity|difficulty)(?: level)?${JOIN}\d|\d\+?[\s-]?(?:level )?(?:effort|exertion|intensity|difficulty)\b`,
+);
 const REACH = 60;
 
 /**
- * True when advice that mentions RPE holds a figure over 7 that isn't plainly something else, such as reps or minutes.
+ * True when advice that rates effort (RPE, or "out of 10") holds a figure over 7 that isn't plainly something else, such as reps or minutes.
  * The figure needn't touch "RPE", or be in the same sentence ("Warm up at RPE 6. Aim for an 8 on the final set"). A
  * warning counts too: the rest of the advice can take it back in too many ways to list ("avoid RPE 8-9. Aim for the
  * upper end on the last set"), and refusing costs only the fixed wording.
@@ -125,14 +136,19 @@ function namesHighRpe(advice: string): boolean {
     .replace(/(\d) point (?=\d)/g, "$1.")
     .replace(/(\d)(?: and a half| 1\/2)\b/g, "$1.5")
     .replace(/\s+/g, " ");
-  if (!/\brpe\b/.test(text)) return false;
+  if (!EFFORT_SCALE.test(text)) return false;
   return [...text.matchAll(NUMBER)].some((match) => {
     const value = Number(match[0].replaceAll(",", ""));
     const end = match.index + match[0].length;
     const before = text.slice(Math.max(0, match.index - REACH), match.index);
     const after = text.slice(end, end + REACH);
-    if (value > 10 || value < 7) return false;
-    if (value === 7 && !OR_ABOVE.test(after) && !(ABOVE.test(before) && !HELD_DOWN.test(before))) return false;
+    if (value < 7) return false;
+    // "RPE 10.5" is off the scale but still says to go hard; "a low RPE 30 minute walk" doesn't.
+    if (value > 10) return AFTER_RPE.test(before) && !COUNT_AFTER.test(after);
+    if (value === 7) {
+      const ceiling = CEILING_BEFORE.test(before) && CEILING_AFTER.test(after) && !EXCEPTION_NEXT.test(after.replace(CEILING_AFTER, ""));
+      if (!OR_ABOVE.test(after) && (ceiling || !ABOVE.test(before))) return false;
+    }
     if (value === 10 && SCALE_END.test(before)) return false;
     if (AFTER_RPE.test(before) || BEFORE_RPE.test(after)) return true;
     // In "RPE 5 – 10 minutes" the second number is a length of time, not effort.
