@@ -219,13 +219,13 @@ describe("backend API integration", () => {
     });
     expect(early.advisor.why[0]).toBe("A recovery reading is missing for this day, so the call can't be Push.");
 
-    // A note saved while something else decided Maintain still leads with the missing reading, without being rewritten.
+    // A model note written under other overrides is not shown for this read, and is not rewritten either.
     const where = { userId_date: { userId: syncPayload.userId, date: new Date(`${date}T00:00:00.000Z`) } };
     const { noteJson } = await prisma.advisorNote.findUniqueOrThrow({ where });
-    await prisma.advisorNote.update({ where, data: { noteJson: { ...(noteJson as object), why: ["Under 5 hours of sleep always means Recover.", "Old reason"] } } });
+    await prisma.advisorNote.update({ where, data: { source: "llm", noteJson: { ...(noteJson as object), overrides: ["calibrating_cap"], why: ["Your new baseline holds you back."] } } });
     const saved = await prisma.advisorNote.findUniqueOrThrow({ where });
     const reread = (await request(app).get(`/v1/today?date=${date}`).set("Authorization", authorization).expect(200)).body;
-    expect(reread.advisor.why).toEqual([early.advisor.why[0], "Old reason"]);
+    expect(reread.advisor).toEqual(early.advisor);
     expect(await prisma.advisorNote.findUniqueOrThrow({ where })).toEqual(saved);
 
     // A Push saved before the cap existed is scored again by History.
@@ -275,6 +275,35 @@ describe("backend API integration", () => {
     expect(phone.missing).toEqual([]);
     expect(phone.note).toEqual(web.note);
     expect((await read(0)).note).toEqual(web.note);
+  });
+
+  it("explains the cap only to the client it applies to", async () => {
+    // Eight hours of sleep, all inside the Pacific window but cut short by the UTC one, so only Pacific reaches a Push score.
+    const samples = [
+      ...syncPayload.samples
+        .filter((sample) => !sample.hkUuid.startsWith("sleep-") && sample.hkUuid !== "rhr-current")
+        .map((sample) => (sample.hkUuid === "hrv-current" ? { ...sample, value: 60 } : sample)),
+      { ...syncPayload.samples[0], startAt: `${date}T07:00:00.000Z`, endAt: `${date}T15:00:00.000Z` },
+    ];
+    await request(app).post("/v1/sync").set("Authorization", authorization).send({ ...syncPayload, samples }).expect(200);
+    const where = { userId_date: { userId: syncPayload.userId, date: new Date(`${date}T00:00:00.000Z`) } };
+    const read = async (tz: number) =>
+      (await request(app).get(`/v1/today?date=${date}&tz=${tz}`).set("Authorization", authorization).expect(200)).body;
+
+    const capped = await read(-420);
+    expect(capped).toMatchObject({ decision: "maintain", overridesApplied: ["missing_recovery_cap"] });
+    // The model may give the cap as its only reason, in its own words.
+    const { noteJson } = await prisma.advisorNote.findUniqueOrThrow({ where });
+    const why = ["You qualify to push, but a missing resting heart rate caps you."];
+    await prisma.advisorNote.update({ where, data: { source: "llm", noteJson: { ...(noteJson as object), why } } });
+    const saved = await prisma.advisorNote.findUniqueOrThrow({ where });
+
+    const uncapped = await read(0);
+    expect(uncapped).toMatchObject({ decision: "maintain", overridesApplied: [] });
+    expect(uncapped.advisor.why.length).toBeGreaterThan(0);
+    expect(uncapped.advisor.why.join("\n")).not.toMatch(/caps you|can't be Push/);
+    expect((await read(-420)).advisor.why).toEqual(why);
+    expect(await prisma.advisorNote.findUniqueOrThrow({ where })).toEqual(saved);
   });
 
   it("scores a saved day again when missing HRV was counted as zero", async () => {
@@ -339,7 +368,7 @@ describe("backend API integration", () => {
     expect(refreshed).toMatchObject({ decision, source: "template" });
     expect(refreshed.why).not.toContain("HRV 0ms");
 
-    await prisma.advisorNote.update({ where, data: { decision, noteJson: { ...noteJson, prescription: "Rest", wordingVersion: 3, basis: [] }, source: "llm" } });
+    await prisma.advisorNote.update({ where, data: { decision, noteJson: { ...noteJson, prescription: "Rest", wordingVersion: 3, basis: [], overrides: [] }, source: "llm" } });
     expect((await read()).advisor).toEqual({ decision: "recover", why: ["HRV 0ms"], prescription: "Rest", ifIgnored: "Nothing", source: "llm" });
   });
 

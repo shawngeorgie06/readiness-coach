@@ -114,10 +114,9 @@ function overrideReasons(today: AdvisorContext): string[] {
   return today.overridesApplied.map((code) => OVERRIDE_REASONS[code] ?? code);
 }
 
-/** Put the overrides that apply now first, and drop any saved with the note that no longer do. */
-function withCurrentOverrides(why: string[], today: AdvisorContext): string[] {
-  const fixed = new Set(Object.values(OVERRIDE_REASONS));
-  return [...overrideReasons(today), ...why.filter((reason) => !fixed.has(reason))].slice(0, 4);
+/** Put the overrides first, without repeating one the model copied. */
+function withOverridesFirst(why: string[], today: AdvisorContext): string[] {
+  return [...new Set([...overrideReasons(today), ...why])].slice(0, 4);
 }
 
 /** Overrides come first: they decided the call, and a fixed note shows only the first four reasons. */
@@ -232,7 +231,7 @@ export async function generateAdvisorNote(
     const locked = enforceDecisionLock(today.decision, parsed.data);
     const note = await enforceNoteWording(locked, drivers, guard);
     // The model may leave out what decided the call, so the override always leads.
-    return { ...note, why: withCurrentOverrides(note.why, today), source: "llm" };
+    return { ...note, why: withOverridesFirst(note.why, today), source: "llm" };
   } catch {
     return { ...fallback, source: "template" };
   }
@@ -263,6 +262,11 @@ function basisIsCurrent(noteJson: unknown, today: AdvisorContext): boolean {
   return JSON.stringify((noteJson as { basis?: unknown } | null)?.basis) === JSON.stringify(noteBasis(today));
 }
 
+/** Whether the note was written under the overrides that apply to this read. */
+function overridesMatch(noteJson: unknown, today: AdvisorContext): boolean {
+  return JSON.stringify((noteJson as { overrides?: unknown } | null)?.overrides) === JSON.stringify(today.overridesApplied);
+}
+
 function parseStoredNote(value: unknown): AdvisorNoteBody | undefined {
   const parsed = noteSchema.safeParse(value);
   return parsed.success ? parsed.data : undefined;
@@ -276,7 +280,12 @@ export async function getAdvisorNote(userId: string, date: Date, today: AdvisorC
     (!wordingIsCurrent(existing.noteJson) || !basisIsCurrent(existing.noteJson, today));
   if (stored != null && existing?.decision === today.decision && !outdated) {
     const note = enforceDecisionLock(today.decision, stored);
-    return { ...note, why: withCurrentOverrides(note.why, today), source: existing.source === "llm" ? "llm" : "template" };
+    // Saved text may explain an override in the model's own words. When other overrides apply to this read, it gets the
+    // fixed wording at the same decision. That is not saved, so clients with different sleep windows keep one shared note.
+    if (!overridesMatch(existing.noteJson, today)) {
+      return { ...buildTemplateNote({ decision: note.decision, drivers: allDrivers(today) }), source: "template" };
+    }
+    return { ...note, source: existing.source === "llm" ? "llm" : "template" };
   }
 
   // An outdated note, or one for a score that has since moved, loses its text. If the model chose to be more cautious
@@ -290,7 +299,7 @@ export async function getAdvisorNote(userId: string, date: Date, today: AdvisorC
     ? await generateAdvisorNote(today)
     : { ...buildTemplateNote({ decision, drivers: allDrivers(today) }), source: "template" as const };
   const { source, ...body } = generated;
-  const noteJson = { ...body, wordingVersion: WORDING_VERSION, basis: noteBasis(today), ...(caution == null ? {} : { caution }) };
+  const noteJson = { ...body, wordingVersion: WORDING_VERSION, basis: noteBasis(today), overrides: today.overridesApplied, ...(caution == null ? {} : { caution }) };
   // Store the deterministic decision separately from a note that may choose to be more conservative.
   if (existing != null) {
     await prisma.advisorNote.update({
