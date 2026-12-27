@@ -25,105 +25,48 @@ const failingFetch: typeof fetch = async () => {
 
 describe("regexViolatesLock", () => {
   it.each([
-    "Avoid RPE 8–9 except on your last set.",
-    "Avoid RPE 8-9 except on your last set.",
-    "Avoid RPE 8 to 9 except on your last set.",
     "Avoid RPE 8, except on your last set.",
-    "Avoid RPE 8 – except on your last set.",
     "Avoid RPE 8-9, but take the last set to 10.",
-    "Avoid RPE 8–9, but take the last set to 9.5.",
-    "Avoid RPE 8, but finish at 9 on the last set.",
-    "Avoid RPE 8 or 9, though your last set can be a 10.",
-    "Skip heavy lifting, unless you feel good.",
-    "Avoid RPE 8 and 9, with the exception of the final set.",
-    "Avoid RPE 8, with the exception of the final set.",
-    "Avoid RPE 8 and 9, barring the final set.",
-    "Avoid RPE 8 and 9, only the final set may get there.",
-  ])("flags a warning that carves out an exception: %s", (advice) => {
-    expect(regexViolatesLock("maintain", advice)).toBe(true);
-  });
-
-  it.each([
     "Avoid RPE 8–9.",
     "Avoid RPE 8–9 today.",
-    "Avoid RPE 8 or 9, and keep it easy.",
-    "Skip heavy lifting, but do walk.",
-  ])("accepts a plain warning about a range or effort: %s", (advice) => {
-    expect(regexViolatesLock("maintain", advice)).toBe(false);
-  });
-
-  it.each([
     "Avoid RPE 8–9. Keep the final set at an 8 — 10 reps total.",
-    "Avoid RPE 8–9. Keep the final set at an 8 – 10 reps total.",
-    "Avoid RPE 8–9. Keep the final set at an 8 - 10 reps total.",
-    "Avoid RPE 8, and 9 is fine on the last set.",
-    "Avoid RPE 8, 9, except on your last set.",
     "Avoid RPE 8 and 9. Finish at 10.",
-    "Avoid RPE 8–9. Take your sets of 5 to 10.",
-    "Avoid RPE 8–9. Take all 3 sets of 5 to 10.",
-    "Avoid RPE 8–9. Take the last set to 8 in the morning.",
-    "Avoid RPE 8–9. Push to an 8 in the morning, then take the evening off.",
-    "Avoid RPE 8–9. Push to 8 in the morning.",
-    "Avoid RPE 8–9. Ramp your 3 sets of 5 to 9 on the effort scale.",
-    "Avoid RPE 8–9. Do 3 sets of 5 to 9 on the effort scale.",
-    "Avoid RPE 8–9. Do 3 sets of 5-9 on the effort scale.",
-    "Avoid RPE 8–9. Do 3 sets of 9 out of 10.",
-    "Avoid RPE 8–9. Push for 3 sets of 8 to 9, measured on the effort scale.",
-    "Avoid RPE 8–9. Do 3 sets of 9, measured on the effort scale.",
-    "Avoid RPE 8–9. Do 3 sets of 9. Score them on the effort scale.",
-    "Avoid RPE 8–9. On the last set, hold 8 – 10 seconds at that intensity is enough.",
     "Take the final set to RPE nine.",
     "Avoid RPE 8–9. Take the final set to nine.",
-  ])("reads an unclear number after a warning as effort: %s", (advice) => {
-    expect(regexViolatesLock("maintain", advice)).toBe(true);
-  });
-
-  it.each([
-    "Avoid RPE 8 and 9.",
     "Avoid RPE 8, 9, or 10 today.",
-    "Avoid RPE 8 and 9, and keep it easy.",
     "Stay under RPE 8 and keep it easy today.",
-    "Avoid RPE 8–9. Do 3 sets of 8 to 10 reps.",
     "Avoid RPE 8–9. Walk for 8–10 minutes.",
-    "Avoid RPE 8–9. Be in bed at 10 pm.",
-    "Avoid RPE 8–9. Be in bed by 10 at night.",
     "Avoid PRs and RPE 8 efforts today.",
-    "Avoid RPE eight. Sleep eight hours.",
-    "Avoid RPE 8–9. Do an 8- to 10-minute warm-up.",
-  ])("reads an ordinary list, range or time after a warning as such: %s", (advice) => {
-    expect(regexViolatesLock("maintain", advice)).toBe(false);
-  });
-
-  it.each(["8", "8,", "8 ", "8.", "8 to ", "8, 9, ", "8x", "8 sets of "])("stays fast on a long run of %j", (piece) => {
-    const advice = `Avoid RPE 8. ${piece.repeat(Math.ceil(32_000 / piece.length))}`;
-    const started = performance.now();
-    regexViolatesLock("maintain", advice);
-    regexViolatesLock("maintain", advice.replace(". ", " "));
-    expect(performance.now() - started).toBeLessThan(500);
-  });
-
-  it.each([
-    "Avoid RPE 8 to 9, but you can train at that intensity on the final set.",
     "Avoid RPE 8 to 9. You can train at that intensity on the final set.",
-    "Avoid RPE 8 and 9, and stay at the higher of those two on your last set.",
-    "Avoid RPE 8 and 9. Go there on the last set.",
-    "Avoid RPE 8–9. The last set is the exception.",
     "Avoid RPE 8–9, but your last set is fair game.",
-  ])("flags a warning taken back without a number: %s", (advice) => {
+    "Avoid RPE 8 to 9. Aim for the upper end on the final set.",
+    "Avoid RPE 8 to 9. For the final set, go as hard as you can.",
+    "Stay under RPE 8, but take the last set to 10.",
+    "Take the last set to 10. Otherwise, avoid RPE 8.",
+    "Stay under RPE 8 today.",
+    "Work at RPE six to nine.",
+    "Work at RPE between five and nine.",
+  ])("refuses any RPE figure over 7, warnings included: %s", (advice) => {
     expect(regexViolatesLock("maintain", advice)).toBe(true);
+    expect(regexViolatesLock("recover", advice)).toBe(true);
   });
 
-  it.each([
-    "Avoid RPE 8–9, and do 3 sets of 10.",
-    "Avoid RPE 8–9, but do 8 to 10 reps.",
-    "Avoid RPE 8–9, and walk for 8–10 minutes.",
-    "Avoid RPE 8–9, and be in bed at 10 pm.",
-    "Avoid RPE 8–9, but take the last set to 7.",
-    "Avoid RPE 8–9. Do 3 sets of 8 to 10.",
-    "Avoid RPE 8–9. Start at 8 in the morning.",
-    "Avoid RPE 8–9. Walk for 8 - 10 minutes.",
-  ])("refuses harmless advice that mixes a warning with unclear numbers or more instructions: %s", (advice) => {
-    expect(regexViolatesLock("maintain", advice)).toBe(true);
+  it("accepts spelled-out numbers that are not a high effort", () => {
+    expect(regexViolatesLock("maintain", "Train at RPE six to seven. Sleep eight hours.")).toBe(false);
+  });
+
+  it("reads an exception after a warning", () => {
+    expect(regexViolatesLock("maintain", "Skip heavy lifting, unless you feel good.")).toBe(true);
+    expect(regexViolatesLock("maintain", "Skip heavy lifting, but do walk.")).toBe(false);
+  });
+
+  it.each(["8", "8,", "8 ", " ", "8 to ", "at ", "rpe ", "rpe 6 "])("stays fast on a long run of %j", (piece) => {
+    const run = piece.repeat(Math.ceil(32_000 / piece.length));
+    const started = performance.now();
+    for (const advice of [`Train at RPE 6${run}work.`, `Avoid RPE ${run}work.`, `Avoid heavy${run}work.`]) {
+      regexViolatesLock("maintain", advice);
+    }
+    expect(performance.now() - started).toBeLessThan(500);
   });
 
   it("flags hard-session wording on a recover day", () => {
@@ -141,7 +84,6 @@ describe("regexViolatesLock", () => {
     expect(regexViolatesLock("maintain", "Squat 3x5 at 70%, around RPE 7.")).toBe(false);
     expect(regexViolatesLock("maintain", "Hold 1.95% of your weekly volume back.")).toBe(false);
     expect(regexViolatesLock("maintain", "Use 90% of your usual training load and cap effort at RPE 7.")).toBe(false);
-    expect(regexViolatesLock("maintain", "Stay under RPE 8 today.")).toBe(false);
     expect(regexViolatesLock("maintain", "Train at RPE 7.0 today.")).toBe(false);
     expect(regexViolatesLock("maintain", "Train at RPE 6-7 today.")).toBe(false);
     expect(regexViolatesLock("maintain", "Train at RPE 6.5 today.")).toBe(false);
@@ -156,26 +98,6 @@ describe("regexViolatesLock", () => {
     expect(regexViolatesLock("recover", "Don't go too hard.")).toBe(false);
     expect(regexViolatesLock("recover", "Skip intervals and sprints today.")).toBe(false);
     expect(regexViolatesLock("recover", "Avoid intervals and sprints and tempo work. Walk instead.")).toBe(false);
-  });
-
-  it("keeps an RPE warning from hiding a high effort given without the word RPE", () => {
-    for (const rest of [
-      ", but finish at 9–10 today.", ", but finish at 7–8.", ". Take the last set to 10.", "; take the last set to 10.",
-      ", but take the last set above 8.", ". Make it 8.5 on the final set.", ", but take your sets of 5 to 10.",
-      ". Finish with a 9/10 effort.", ", but take the last set to 10, then rest 90 seconds.",
-    ]) {
-      for (const warning of ["Avoid RPE 8–9", "Avoid RPE 8"]) {
-        expect(regexViolatesLock("maintain", warning + rest), warning + rest).toBe(true);
-      }
-    }
-    expect(regexViolatesLock("maintain", "Take the last set to 10. Otherwise, avoid RPE 8.")).toBe(true);
-    for (const rest of [
-      ". Start with an 8-minute warm-up.", ". Cycle at 8 a.m.", ". Do 3 sets of 10.", ". Do 3x8 at RPE 6.",
-      ". Do 8 to 10 reps.", ". Do 3 sets of 8-10 reps.", ". Walk 10,000 steps.", ". Sleep 8 hours and be in bed by 10.",
-      ". Start at 8:30.", ". Rest 9–10 minutes.", ". Keep it to RPE 6-7.",
-    ]) {
-      expect(regexViolatesLock("maintain", "Avoid RPE 8–9" + rest), rest).toBe(false);
-    }
   });
 
   it("catches plural forms", () => {
