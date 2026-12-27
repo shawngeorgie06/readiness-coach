@@ -58,8 +58,9 @@ export function enforceDecisionLock(locked: Decision, body: AdvisorNoteBody): Ad
 /**
  * The decision lock covers one word; this covers the text around it. Any part of a model-written note that
  * recommends more than the note's decision allows is swapped for the deterministic wording. Parts are checked
- * separately so one bad line does not cost the rest of the note. On Recover days the training advice is always the
- * fixed wording: no training is allowed, and the keyword check cannot list every activity ("Go cycling").
+ * separately so one bad line does not cost the rest of the note. On Recover days the training advice and the line
+ * shown under it are always the fixed wording: no training is allowed, and the keyword check cannot list every
+ * activity ("Go cycling").
  */
 export async function enforceNoteWording(
   note: AdvisorNoteBody,
@@ -72,7 +73,7 @@ export async function enforceNoteWording(
   const [why, prescription, ifIgnored] = await Promise.all([
     guard.violatesLock(decision, note.why.join("\n")),
     decision === "recover" || guard.violatesLock(decision, note.prescription),
-    guard.violatesLock(decision, note.ifIgnored),
+    decision === "recover" || guard.violatesLock(decision, note.ifIgnored),
   ]);
   return {
     decision,
@@ -215,7 +216,7 @@ export async function generateAdvisorNote(
   }
 }
 
-/** Saved with each note. Raise it when the wording checks change, so older model-written notes are replaced on read. */
+/** Saved with each note. Raise it when the wording or its checks change, so older notes are replaced on read. */
 const WORDING_VERSION = 1;
 
 function wordingIsCurrent(noteJson: unknown): boolean {
@@ -231,15 +232,15 @@ function parseStoredNote(value: unknown): AdvisorNoteBody | undefined {
 export async function getAdvisorNote(userId: string, date: Date, today: AdvisorContext): Promise<AdvisorNote> {
   const existing = await prisma.advisorNote.findUnique({ where: { userId_date: { userId, date } } });
   const stored = existing == null ? undefined : parseStoredNote(existing.noteJson);
-  const unchecked = existing?.source === "llm" && !wordingIsCurrent(existing.noteJson);
-  if (stored != null && existing?.decision === today.decision && !unchecked) {
+  const outdated = existing != null && !wordingIsCurrent(existing.noteJson);
+  if (stored != null && existing?.decision === today.decision && !outdated) {
     return { ...enforceDecisionLock(today.decision, stored), source: existing.source === "llm" ? "llm" : "template" };
   }
 
-  // An unchecked note keeps its decision, which may be more cautious than today's, but not its text.
-  const decision = stored != null && existing?.decision === today.decision
-    ? enforceDecisionLock(today.decision, stored).decision
-    : today.decision;
+  // An outdated note loses its text. If the model chose to be more cautious than that day's score, that choice stays,
+  // even when the score itself has since moved.
+  const cautious = outdated && stored != null && RANK[stored.decision] < RANK[existing.decision as Decision];
+  const decision = cautious ? enforceDecisionLock(today.decision, stored).decision : today.decision;
   // Do not make an extra cloud call when a previously generated note becomes stale; a deterministic note is safer.
   const generated = existing == null
     ? await generateAdvisorNote(today)

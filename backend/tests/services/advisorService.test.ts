@@ -91,14 +91,14 @@ describe("generateAdvisorNote wording", () => {
   it("replaces only the parts that exceed the decision", async () => {
     const note = await generateAdvisorNote(
       context("recover"),
-      llm({ decision: "recover", why: ["You slept less than usual"], prescription: "Do heavy squats", ifIgnored: "You will feel tired" }),
+      llm({ decision: "recover", why: ["You slept less than usual"], prescription: "Do heavy squats", ifIgnored: "Go cycling for 45 minutes" }),
       regexLockGuard,
     );
     expect(note).toEqual({
       decision: "recover",
       why: ["You slept less than usual"],
       prescription: template.prescription,
-      ifIgnored: "You will feel tired",
+      ifIgnored: template.ifIgnored,
       source: "llm",
     });
   });
@@ -122,7 +122,7 @@ describe("generateAdvisorNote wording", () => {
       llm({ decision: "recover", why: ["a"], prescription: "b", ifIgnored: "c" }),
       { violatesLock: async (locked) => { seen.push(locked); return false; } },
     );
-    expect(seen).toEqual(["recover", "recover"]);
+    expect(seen).toEqual(["recover"]);
   });
 
   it("leaves a push note alone", async () => {

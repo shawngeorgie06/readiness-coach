@@ -578,14 +578,16 @@ export function historyDayInputs(
 }
 
 /**
- * Rows saved before missing HRV was handled scored it as zero, which always left a "HRV 0ms" driver. Real readings
- * never round to zero, so the driver identifies those rows and History can score them again.
+ * Rows saved before missing HRV was handled scored it as zero, which always left a "HRV 0ms" driver. That driver on a
+ * day with no reading identifies those rows, so History can score them again.
  */
 export function scoredMissingHrvAsZero(drivers: unknown): boolean {
   const recovery = (drivers as { recovery?: unknown } | null)?.recovery;
   return Array.isArray(recovery) && recovery.some((driver: { text?: unknown } | null) =>
     typeof driver?.text === "string" && driver.text.startsWith("HRV 0ms"));
 }
+
+const SCORES_AT_ONCE = 5;
 
 /** Daily readiness scores over a window, backfilling any not-yet-computed days (no advisor/LLM). */
 export async function getReadinessHistory(
@@ -616,12 +618,23 @@ export async function getReadinessHistory(
   const existing = await prisma.dailyScore.findMany({
     where: { userId, date: { gte: startDate, lte: target }, healthRevision: user.healthRevision },
   });
-  const stored = new Map(existing.filter((score) => !scoredMissingHrvAsZero(score.drivers)).map((score) => [score.date.toISOString().slice(0, 10), score]));
 
   const total = Math.floor((target.getTime() - startDate.getTime()) / DAY_MS) + 1;
   const dates = Array.from({ length: Math.max(total, 0) }, (_, index) =>
     addDays(startDate, index).toISOString().slice(0, 10));
   const inputs = await historyInputs(userId, dates, tzOffsetMinutes);
+  const stored = new Map(existing
+    .map((score) => [score.date.toISOString().slice(0, 10), score] as const)
+    .filter(([iso, score]) => inputs.get(iso)?.hrvMs != null || !scoredMissingHrvAsZero(score.drivers)));
+
+  // A first read can have a whole quarter to score, so days run a few at a time.
+  const toScore = dates.filter((iso) => !stored.has(iso));
+  const scored = new Map<string, Awaited<ReturnType<typeof computeScore>>>();
+  for (let index = 0; index < toScore.length; index += SCORES_AT_ONCE) {
+    await Promise.all(toScore.slice(index, index + SCORES_AT_ONCE).map(async (iso) => {
+      scored.set(iso, await computeScore(userId, iso, tzOffsetMinutes));
+    }));
+  }
 
   const data: ReadinessHistoryPoint[] = [];
   for (const iso of dates) {
@@ -639,8 +652,8 @@ export async function getReadinessHistory(
         calibrating: row.calibrating,
       });
     } else {
-      const score = await computeScore(userId, iso, tzOffsetMinutes);
-      if (score.date !== iso) continue;
+      const score = scored.get(iso);
+      if (score?.date !== iso) continue;
       data.push({
         ...dayInputs,
         date: iso,
