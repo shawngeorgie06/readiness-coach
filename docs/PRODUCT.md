@@ -6,8 +6,8 @@ Readiness Coach answers one question each morning: should I push, maintain or re
 
 1. **Fixed rules decide. The coach explains.** The score comes from Recovery (40), Sleep (35) and Load (25). The language model never sets it.
 2. **The coach must never make the day harder.** It may suggest doing less than the locked decision, not more. Code enforces this for the decision itself. Its wording is not fully covered: chat answers are checked with limits described in the [threat model](SECURITY.md), and the daily note's reasons and training advice are not checked.
-3. **Overrides only lower the decision.** Very short sleep, a sharp drop in heart-rate variability with a raised resting heart rate, or two hard days in a row lead to Recover. With under 14 days of history, the most it says is Maintain.
-4. **Never invent a number.** Figures come from recorded data. If data is missing, say so. Text written by the model can still contain a wrong figure, because nothing checks it.
+3. **Overrides only lower the decision.** Very short sleep, a sharp drop in heart-rate variability with a raised resting heart rate, or two hard days in a row lead to Recover. With under 14 days of history, the most it says is Maintain. If the night is not over and holds under an hour of sleep, Today shows the previous night's result, marked as pending, instead of applying the short-sleep rule.
+4. **Never invent a number.** Figures come from recorded data. If data is missing, say so. Two gaps remain: nothing checks the figures in text written by the model, and a missing heart-rate variability reading is scored as zero, so a driver can say "HRV 0ms".
 5. **Show doubt.** Calibrating, low-confidence, stale and offline states stay visible.
 6. **Every number has a meaning.** Say what it is, which period it covers, and how it compares with this person's normal.
 
