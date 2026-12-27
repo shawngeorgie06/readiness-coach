@@ -106,11 +106,12 @@ describe("generateAdvisorNote wording", () => {
   it("checks reasons and consequences too", async () => {
     const note = await generateAdvisorNote(
       context("recover"),
-      llm({ decision: "recover", why: ["Fine", "Go hard anyway"], prescription: "Walk", ifIgnored: "Try a PR today" }),
+      llm({ decision: "recover", why: ["Fine", "Go hard anyway"], prescription: "Go cycling for 45 minutes", ifIgnored: "Try a PR today" }),
       regexLockGuard,
     );
     expect(note.why).toEqual(template.why);
-    expect(note.prescription).toBe("Walk");
+    // The keyword check passes this one, so Recover advice never comes from the model.
+    expect(note.prescription).toBe(template.prescription);
     expect(note.ifIgnored).toBe(template.ifIgnored);
   });
 
@@ -121,7 +122,7 @@ describe("generateAdvisorNote wording", () => {
       llm({ decision: "recover", why: ["a"], prescription: "b", ifIgnored: "c" }),
       { violatesLock: async (locked) => { seen.push(locked); return false; } },
     );
-    expect(seen).toEqual(["recover", "recover", "recover"]);
+    expect(seen).toEqual(["recover", "recover"]);
   });
 
   it("leaves a push note alone", async () => {

@@ -197,6 +197,43 @@ describe("backend API integration", () => {
     expect(today.body.baselines.hrv).toMatchObject({ today: null, baseline30d: 50 });
   });
 
+  it("scores a saved day again when missing HRV was counted as zero", async () => {
+    await request(app).post("/v1/sync").set("Authorization", authorization).send(syncPayload).expect(200);
+    const read = async () => {
+      const history = await request(app).get(`/v1/history?days=1&date=${date}`).set("Authorization", authorization).expect(200);
+      return history.body.data.at(-1);
+    };
+    const correct = await read();
+    const where = { userId_date: { userId: syncPayload.userId, date: new Date(`${date}T00:00:00.000Z`) } };
+    const { drivers } = await prisma.dailyScore.findUniqueOrThrow({ where });
+    const saved = { recoveryScore: 1, readiness: 1, decision: "recover" };
+
+    await prisma.dailyScore.update({ where, data: saved });
+    expect(await read()).toMatchObject(saved);
+
+    await prisma.dailyScore.update({
+      where,
+      data: { ...saved, drivers: { ...(drivers as object), recovery: [{ text: "HRV 0ms · below your normal" }] } },
+    });
+    expect(await read()).toEqual(correct);
+  });
+
+  it("replaces a saved model-written note that was never checked", async () => {
+    await request(app).post("/v1/sync").set("Authorization", authorization).send(syncPayload).expect(200);
+    const read = async () =>
+      (await request(app).get(`/v1/today?date=${date}`).set("Authorization", authorization).expect(200)).body;
+    const { decision } = await read();
+    const where = { userId_date: { userId: syncPayload.userId, date: new Date(`${date}T00:00:00.000Z`) } };
+    const noteJson = { decision: "recover", why: ["Fine"], prescription: "Do heavy squats", ifIgnored: "Nothing" };
+    await prisma.advisorNote.update({ where, data: { decision, noteJson, source: "llm" } });
+
+    // The more cautious decision stays; the unchecked text does not.
+    expect((await read()).advisor).toMatchObject({ decision: "recover", source: "template", prescription: expect.stringContaining("Walk") });
+
+    await prisma.advisorNote.update({ where, data: { decision, noteJson: { ...noteJson, prescription: "Rest", wordingVersion: 1 }, source: "llm" } });
+    expect((await read()).advisor).toEqual({ decision: "recover", why: ["Fine"], prescription: "Rest", ifIgnored: "Nothing", source: "llm" });
+  });
+
   it("baselines agree with the recovery driver", async () => {
     await request(app).post("/v1/sync").set("Authorization", authorization).send(syncPayload).expect(200);
     const today = await request(app)

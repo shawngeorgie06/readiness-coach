@@ -158,15 +158,19 @@ describe("createApp", () => {
     await request(app).post("/v1/sync").set("Authorization", "Bearer test-token").send(big).expect(400);
   });
 
-  it("still reads a body on the sign-in route", async () => {
+  it("reads a signed-out body only when signing in", async () => {
+    const verify = vi.fn(async () => { throw new Error("bad token"); });
     const app = createApp({
       apiToken: "test-token",
       apiTokenUserId: "bound-user",
       sessionSecret: "s".repeat(32),
-      appleVerifier: async () => { throw new Error("bad token"); },
+      appleVerifier: { verify },
     });
     await request(app).post("/v1/auth/apple").set("Content-Type", "application/json").send("{broken").expect(400);
-    await request(app).post("/v1/auth/apple").send({ identityToken: "x" }).expect(401);
+    await request(app).post("/v1/auth/apple").send({ identityToken: "x" }).expect(401, { error: "invalid_apple_token" });
+    expect(verify).toHaveBeenCalledWith("x");
+    await request(app).get("/v1/auth/apple").set("Content-Type", "application/json").send("{broken").expect(401);
+    await request(app).post("/v1/auth/other").set("Content-Type", "application/json").send("{broken").expect(401);
   });
 
   it("rate-limits requests to the /v1 API surface", async () => {

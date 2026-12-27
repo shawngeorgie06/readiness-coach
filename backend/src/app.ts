@@ -93,7 +93,9 @@ export function createApp({
 
   const verifier = appleVerifier ?? (appleBundleId ? createAppleVerifier({ bundleId: appleBundleId }) : undefined);
   if (verifier) {
-    app.use("/v1/auth", smallJson, createAuthRouter({ verifier, sessionSecret, apiToken }));
+    // Sign-in is the only route that reads a body without a session.
+    app.post("/v1/auth/apple", smallJson);
+    app.use("/v1/auth", createAuthRouter({ verifier, sessionSecret, apiToken }));
   }
 
   app.use("/v1", requireSession({ sessionSecret, apiToken, apiTokenUserId }));

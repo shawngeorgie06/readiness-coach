@@ -577,6 +577,16 @@ export function historyDayInputs(
   }));
 }
 
+/**
+ * Rows saved before missing HRV was handled scored it as zero, which always left a "HRV 0ms" driver. Real readings
+ * never round to zero, so the driver identifies those rows and History can score them again.
+ */
+export function scoredMissingHrvAsZero(drivers: unknown): boolean {
+  const recovery = (drivers as { recovery?: unknown } | null)?.recovery;
+  return Array.isArray(recovery) && recovery.some((driver: { text?: unknown } | null) =>
+    typeof driver?.text === "string" && driver.text.startsWith("HRV 0ms"));
+}
+
 /** Daily readiness scores over a window, backfilling any not-yet-computed days (no advisor/LLM). */
 export async function getReadinessHistory(
   userId: string,
@@ -606,7 +616,7 @@ export async function getReadinessHistory(
   const existing = await prisma.dailyScore.findMany({
     where: { userId, date: { gte: startDate, lte: target }, healthRevision: user.healthRevision },
   });
-  const stored = new Map(existing.map((score) => [score.date.toISOString().slice(0, 10), score]));
+  const stored = new Map(existing.filter((score) => !scoredMissingHrvAsZero(score.drivers)).map((score) => [score.date.toISOString().slice(0, 10), score]));
 
   const total = Math.floor((target.getTime() - startDate.getTime()) / DAY_MS) + 1;
   const dates = Array.from({ length: Math.max(total, 0) }, (_, index) =>
