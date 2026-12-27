@@ -219,12 +219,14 @@ describe("backend API integration", () => {
     });
     expect(early.advisor.why[0]).toBe("A recovery reading is missing for this day, so the call can't be Push.");
 
-    // A note saved while something else decided Maintain is rewritten to name the missing reading.
+    // A note saved while something else decided Maintain still leads with the missing reading, without being rewritten.
     const where = { userId_date: { userId: syncPayload.userId, date: new Date(`${date}T00:00:00.000Z`) } };
     const { noteJson } = await prisma.advisorNote.findUniqueOrThrow({ where });
-    await prisma.advisorNote.update({ where, data: { noteJson: { ...(noteJson as object), why: ["Old reason"], basis: [`missing:${missing}`] } } });
+    await prisma.advisorNote.update({ where, data: { noteJson: { ...(noteJson as object), why: ["Under 5 hours of sleep always means Recover.", "Old reason"] } } });
+    const saved = await prisma.advisorNote.findUniqueOrThrow({ where });
     const reread = (await request(app).get(`/v1/today?date=${date}`).set("Authorization", authorization).expect(200)).body;
-    expect(reread.advisor.why).toEqual(early.advisor.why);
+    expect(reread.advisor.why).toEqual([early.advisor.why[0], "Old reason"]);
+    expect(await prisma.advisorNote.findUniqueOrThrow({ where })).toEqual(saved);
 
     // A Push saved before the cap existed is scored again by History.
     await prisma.dailyScore.update({ where, data: { decision: "push" } });
@@ -249,6 +251,30 @@ describe("backend API integration", () => {
     const partial = await whyAfterSync(["rhr-current"]);
     expect(partial).not.toContain(hrvMissing);
     expect(partial).toContain("A recovery reading is missing");
+  });
+
+  it("does not rewrite the shared note when two clients count sleep differently", async () => {
+    // Slept 06:00 to 10:00 Pacific: after the UTC window closes, inside the Pacific one.
+    const samples = [
+      ...syncPayload.samples.filter((sample) => !sample.hkUuid.startsWith("sleep-")),
+      { ...syncPayload.samples[0], startAt: `${date}T13:00:00.000Z`, endAt: `${date}T17:00:00.000Z` },
+    ];
+    await request(app).post("/v1/sync").set("Authorization", authorization).send({ ...syncPayload, samples }).expect(200);
+    const read = async (tz: number) => {
+      const { body } = await request(app).get(`/v1/today?date=${date}&tz=${tz}`).set("Authorization", authorization).expect(200);
+      expect(body).toMatchObject({ decision: "recover", overridesApplied: ["sleep_under_5h"] });
+      const note = await prisma.advisorNote.findUniqueOrThrow({
+        where: { userId_date: { userId: syncPayload.userId, date: new Date(`${date}T00:00:00.000Z`) } },
+      });
+      return { missing: body.missing, note };
+    };
+
+    const web = await read(0);
+    const phone = await read(-420);
+    expect(web.missing).toEqual(["sleep"]);
+    expect(phone.missing).toEqual([]);
+    expect(phone.note).toEqual(web.note);
+    expect((await read(0)).note).toEqual(web.note);
   });
 
   it("scores a saved day again when missing HRV was counted as zero", async () => {

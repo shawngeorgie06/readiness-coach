@@ -114,6 +114,12 @@ function overrideReasons(today: AdvisorContext): string[] {
   return today.overridesApplied.map((code) => OVERRIDE_REASONS[code] ?? code);
 }
 
+/** Put the overrides that apply now first, and drop any saved with the note that no longer do. */
+function withCurrentOverrides(why: string[], today: AdvisorContext): string[] {
+  const fixed = new Set(Object.values(OVERRIDE_REASONS));
+  return [...overrideReasons(today), ...why.filter((reason) => !fixed.has(reason))].slice(0, 4);
+}
+
 /** Overrides come first: they decided the call, and a fixed note shows only the first four reasons. */
 function allDrivers(today: AdvisorContext): string[] {
   return [
@@ -226,8 +232,7 @@ export async function generateAdvisorNote(
     const locked = enforceDecisionLock(today.decision, parsed.data);
     const note = await enforceNoteWording(locked, drivers, guard);
     // The model may leave out what decided the call, so the override always leads.
-    const why = [...new Set([...overrideReasons(today), ...note.why])].slice(0, 4);
-    return { ...note, why, source: "llm" };
+    return { ...note, why: withCurrentOverrides(note.why, today), source: "llm" };
   } catch {
     return { ...fallback, source: "template" };
   }
@@ -245,12 +250,15 @@ function savedCaution(noteJson: unknown): Decision | undefined {
   return decisionSchema.safeParse((noteJson as { caution?: unknown } | null)?.caution).data;
 }
 
-/** What a note's reasons rest on besides the decision: the overrides that applied and the readings that were missing. */
+/**
+ * The recovery readings that were missing when a note was written. Sleep and the overrides stay out: they depend on each
+ * client's sleep window, so two clients sharing the day's note would keep rewriting it.
+ */
 function noteBasis(today: AdvisorContext): string[] {
-  return [...today.overridesApplied, ...today.missing.map((name) => `missing:${name}`)];
+  return today.missing.filter((name) => name === "hrv" || name === "resting_heart_rate");
 }
 
-/** False when that has changed since the note was saved, so its reasons may no longer be true. */
+/** False when those have changed since the note was saved, so its reasons may no longer be true. */
 function basisIsCurrent(noteJson: unknown, today: AdvisorContext): boolean {
   return JSON.stringify((noteJson as { basis?: unknown } | null)?.basis) === JSON.stringify(noteBasis(today));
 }
@@ -267,7 +275,8 @@ export async function getAdvisorNote(userId: string, date: Date, today: AdvisorC
   const outdated = existing != null &&
     (!wordingIsCurrent(existing.noteJson) || !basisIsCurrent(existing.noteJson, today));
   if (stored != null && existing?.decision === today.decision && !outdated) {
-    return { ...enforceDecisionLock(today.decision, stored), source: existing.source === "llm" ? "llm" : "template" };
+    const note = enforceDecisionLock(today.decision, stored);
+    return { ...note, why: withCurrentOverrides(note.why, today), source: existing.source === "llm" ? "llm" : "template" };
   }
 
   // An outdated note, or one for a score that has since moved, loses its text. If the model chose to be more cautious
