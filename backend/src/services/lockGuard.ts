@@ -106,6 +106,8 @@ const COUNT_AFTER = new RegExp(
 const COUNT_LABEL = /(?:^|\n)[^\w\n]*(?:reps?|repetitions?|sets?|rounds?|minutes?|mins?|duration|time)(?: (?:per|each) (?:set|side|leg|arm))? ?[:=] ?(?:\d+ ?(?:[-–—]|to|or) ?)?$/;
 /** "Target effort: 8 controlled squats" gives the effort first, then the exercise. */
 const EFFORT_LABEL = /\b(?:target|goal|planned|working|top|final|peak) (?:effort|exertion|intensity|difficulty)(?: level)? ?[:=] ?$/;
+/** "Target effort: 8 slow reps per set at RPE 6" goes on to give the effort itself. */
+const OWN_RPE_NEXT = /^(?: (?!start|begin|open|warm|first|from|then|up)[a-z-]+){1,6} ?(?:@|\bat) ?rpe \d/;
 /** The figure is put on the effort scale by what follows it. */
 const RATED_AFTER = /^\+?(?:\s?\/\s?10\b| (?:out )?of (?:a )?10\b|[\s-]?(?:level )?(?:effort|exertion|intensity|difficulty)\b| (?:on|in) (?:(?:an?|the|your) )?(?:(?:[^\s.!?;,]+ ){0,5}scale\b|rpe\b(?! ?\d)))/;
 /** Seven itself is allowed, but not as a floor: "RPE > 7", "go above RPE 7", "at least RPE 7", "no lower than 7". */
@@ -179,15 +181,15 @@ function namesHighRpe(advice: string): boolean {
     const lineBefore = lines.slice(Math.max(0, match.index - REACH), match.index);
     const endsLine = /^\+?\n/.test(lines.slice(end, end + 2));
     // "Reps: 8", then "Effort: 6/10" on the next line.
-    if (endsLine && COUNT_LABEL.test(lineBefore)) return false;
+    if (endsLine && COUNT_LABEL.test(lineBefore) && !/^\+? (?:\/|out of|of)/.test(after)) return false;
     if (AFTER_RPE.test(before) || BEFORE_RPE.test(after)) return true;
     // "3x5 - 9/10 effort", "three sets of 6 to 8 out of 10": an effort, though it follows a count.
     if (RATED_AFTER.test(after)) return true;
     // In "RPE 5 – 10 minutes" the second number is a length of time, not effort.
     // "RPE 6", then a list that starts "- 8 squats", is not a range either.
-    if (RANGE_AFTER_RPE.test(before)) return !IS_MEASURE.test(after) && !(/\n[-‐‑–—−] ?$/.test(lineBefore) && !endsLine && COUNT_AFTER.test(after));
+    if (RANGE_AFTER_RPE.test(before)) return !IS_MEASURE.test(after) && !(/\n[-‐‑–—−] $/.test(lineBefore) && !endsLine && COUNT_AFTER.test(after));
     if (COUNT_BEFORE.test(before) || COUNT_LABEL.test(lineBefore)) return false;
-    if (EFFORT_LABEL.test(before) && !IS_MEASURE.test(after)) return true;
+    if (EFFORT_LABEL.test(before) && !IS_MEASURE.test(after) && !OWN_RPE_NEXT.test(after)) return true;
     // "Target effort: 8", then a new line that starts "Bodyweight squats": the next line doesn't say what the 8 counts.
     return endsLine || !COUNT_AFTER.test(after);
   });
