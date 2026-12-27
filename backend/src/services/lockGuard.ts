@@ -81,57 +81,49 @@ const SENTENCE_END = /[.!?;\n]/;
 /** "Avoid RPE 8, except on your last set": an exception right after the clause takes the warning back. */
 const EXCEPTION_NEXT = /^[\s,:()—–-]*(?:except|excepting|excluding|unless|until|till|save for|save on|apart from|aside from|other than|outside of|barring|minus|but for|but not|only|with\s+(?:the\s+|an\s+|one\s+)?(?:sole\s+|single\s+|only\s+)?exceptions?)\b/;
 /**
- * Numbers that are plainly not effort: "8-minute", "8 to 10 reps", "8- to 10-minute", "3 sets of 8 to 10", "3x8",
- * "8 a.m.", "8 in the morning", "8:30", "10,000". Doubt errs toward the lock:
- * - a dash with spaces, or an em dash, can end a thought ("keep the final set at an 8 — 10 reps total"), so only a
- *   close dash makes a range, or a spaced one right after a word such as "do" and before a unit ("do 8 – 10 reps");
- * - "to" after "sets of" needs a set count that starts the clause or follows a word such as "do", and nothing but reps
- *   after it, since "take your sets of 5 to 10" and "ramp your 3 sets of 5 to 9" can mean effort;
- * - "8 in the morning" is a time only right after a word such as "at" or "by" ("push to an 8 in the morning" is not),
- *   and not when a set or an effort comes before it ("take the last set to 8 in the morning").
- * Every number starts at its first digit, so a long run of digits is read once and not once per digit.
+ * An RPE warning is read narrowly. It clears its figure only when its sentence ends with it (or adds a plain "and keep
+ * it easy") and nothing else in the advice could take it back: no other number that might be an effort, and no words that
+ * point back at the effort. Every attempt to explain more numbers away let a high effort through, so an ordinary "avoid
+ * RPE 8, and do 3 sets of 10" is refused too. That costs only the fixed wording.
  */
 const NUMBER = String.raw`(?<![\d.])\d+(?:\.\d+)?`;
 const CLOSE_RANGE = String.raw`(?:[-‐‑–−]${NUMBER})`;
 const WORD_RANGE = String.raw`(?:[-‐‑–]?\s+(?:to|or)\s+${NUMBER})`;
 const UNIT = String.raw`(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|days?|nights?|weeks?|reps?|repetitions?|sets?|rounds?|times|laps?|breaths?|steps?|exercises?|k|km|kilomet(?:er|re)s?|met(?:er|re)s?|mi|miles?|mph|kg|kilos?|lbs?|pounds?|g|grams?|oz|ounces?|glasses|cups|calories|kcal|bpm|am|pm|percent|o[’']clock)\b|[ap]\.m\b|%`;
-/** "Sets of 5-9 on the effort scale" and "sets of 9 out of 10" are effort after all. */
-const NOT_ON_A_SCALE = String.raw`(?!\.?\d|\s+(?:on\s+(?:the|an?|your)\s+(?:[\w-]+\s+){0,2}scale|out\s+of|effort|intensity|exertion)\b)`;
-const COUNTED_SETS = String.raw`(?<=(?:^|[.;:!?,\n]|\b(?:and|then|do|perform|complete|try|for))\s*)(?<!\d)\d+\s+sets?\s+of\s+${NUMBER}${WORD_RANGE}(?!\.?\d)(?=\s*(?:$|[.;:!?,\n]|(?:reps?|repetitions?)\b))`;
-const SPACED_RANGE = String.raw`(?<=\b(?:do|perform|complete|for|of|walk|jog|cycle|row|rest|sleep|hold)\s+)${NUMBER}\s+[-‐‑–]\s+${NUMBER}[\s‐‑–-]?(?:${UNIT})`;
-const TIME_OF_DAY = String.raw`(?<=\b(?:at|by|before|after|around|about|until|till|from)\s+)(?<!\b(?:sets?|reps?|lifts?|efforts?|intervals?|intensity)\b[^.;:!?\n]{0,60})${NUMBER}\s(?:in\s+the\s+(?:morning|afternoon|evening)|at\s+night)\b(?!\s+(?:sessions?|workouts?|sets?|lifts?|runs?|rides?|training))`;
+/** Numbers that say what they count: "8-10 minutes", "3x8", "3 sets of 10.", "8:30", "10,000", "in bed by 10". */
 const NOT_EFFORT = new RegExp(
   [
     String.raw`(?<!\d)\d+:\d\d`,
     String.raw`(?<!\d)\d{1,3}(?:,\d{3})+`,
     String.raw`${NUMBER}\s*[x×]\s*${NUMBER}${CLOSE_RANGE}?`,
-    COUNTED_SETS,
-    String.raw`(?:(?<!\d)\d+\s+)?\bsets?\s+of\s+${NUMBER}${CLOSE_RANGE}?${NOT_ON_A_SCALE}`,
-    String.raw`\bby\s+\d+`,
-    TIME_OF_DAY,
-    SPACED_RANGE,
+    String.raw`(?<!\d)\d+\s+sets?\s+of\s+${NUMBER}${CLOSE_RANGE}?(?=\s*(?:$|[!?;\n]|\.(?!\d)))`,
+    String.raw`\bbed\s+(?:by|at)\s+\d+`,
     String.raw`${NUMBER}(?:${CLOSE_RANGE}|${WORD_RANGE})?[\s‐‑–-]?(?:${UNIT})`,
   ].join("|"),
   "g",
 );
 const ANY_HIGH_NUMBER = new RegExp(String.raw`(?<![\d.])${OVER_SEVEN}`);
-/**
- * An RPE figure with the rest of its list ("RPE 8 and 9", "RPE 8, 9, or 10"). The list belongs to the figure only when
- * the sentence ends with it, or a plain ", and keep it easy" follows, so "avoid RPE 8, and 9 is fine" and "avoid RPE 8
- * and 9, with the exception of the final set" keep the 9.
- */
-const RPE_LIST = new RegExp(
-  String.raw`(?:${HIGH_RPE})(?:(?:\s*(?:,\s*(?:(?:and|or)\s+)?|&\s*|(?:and|or)\s+)${NUMBER}${CLOSE_RANGE}?)+(?:\s+(?:today|tonight|tomorrow|entirely|altogether|completely))?(?=\s*(?:$|[;!?\n]|\.(?!\d)|,\s*and\s+(?:keep|stay|stick|rest|walk)\b)))?`,
-  "g",
-);
+/** "At that intensity", "the higher of those", "go there on the last set", "the last set is the exception". */
+const POINTS_BACK = /\b(?:(?:that|this|those|these|such|same)\s+(?:[\w-]+\s+){0,2}(?:intensity|intensities|efforts?|exertion|levels?|ranges?|zones?|numbers?|figures?|two)|(?:go|going|get|getting|stay|train|work|push|up|back)\s+there|higher|harder|scale|out of|except(?:ions?|ing)?|unless)\b/;
+/** An RPE figure with the rest of its list, when the list ends the sentence: "RPE 8 and 9.", "RPE 8, 9, or 10 today". */
+const RPE_LIST = String.raw`(?:${HIGH_RPE})(?:(?:\s*(?:,\s*(?:(?:and|or)\s+)?|&\s*|(?:and|or)\s+)${NUMBER}${CLOSE_RANGE}?)+(?=(?:\s+(?:today|tonight|tomorrow|entirely|altogether|completely))?\s*(?:$|[;!?\n]|\.(?!\d)|,?\s*and\s+(?:keep|stay|take)\b)))?`;
+const RPE_LISTS = new RegExp(RPE_LIST, "g");
+const RPE_LIST_HERE = new RegExp(RPE_LIST, "y");
+const KEEP_IT_EASY = /,?\s*(?:and|so)\s+(?:keep\s+(?:it|things|everything)|stay|take\s+it)\s+(?:easy|light|moderate|relaxed|comfortable)(?:\s+(?:today|tonight|tomorrow))?$/;
+const NUMBER_WORDS: Record<string, string> = { seven: "7", eight: "8", nine: "9", ten: "10" };
 
-/**
- * Whether the advice holds a number that could be a high effort given without the word RPE, which takes an RPE warning
- * back: "avoid RPE 8-9, but finish at 9-10", "avoid RPE 8. Take the last set to 10". Where the number sits and how it is
- * phrased do not matter, so an unclear one errs toward the lock. Figures that do say RPE are judged on their own.
- */
-function hasBareHighNumber(text: string): boolean {
-  return ANY_HIGH_NUMBER.test(text.replace(RPE_LIST, " ").replace(NOT_EFFORT, " "));
+/** Whether anything in the advice besides its RPE figures could be, or point back at, a high effort. */
+function mayTakeWarningBack(text: string): boolean {
+  return POINTS_BACK.test(text) || ANY_HIGH_NUMBER.test(text.replace(RPE_LISTS, " ").replace(NOT_EFFORT, " "));
+}
+
+/** Whether the sentence stops at the RPE figure that starts at `index`, give or take "today" or "and keep it easy". */
+function endsWithRpe(text: string, index: number): boolean {
+  RPE_LIST_HERE.lastIndex = index;
+  const figure = RPE_LIST_HERE.exec(text);
+  if (!figure) return false;
+  const rest = text.slice(index + figure[0].length).split(SENTENCE_END, 1)[0].trim();
+  return rest.replace(KEEP_IT_EASY, "").split(/\s+/).filter(Boolean).every((word) => NEGATED_TAIL.has(word));
 }
 
 /** A negated cap phrase may end on a single scope of plain words ("during the last set"), with no punctuation to hide
@@ -162,8 +154,9 @@ function capHolds(sentenceRest: string): boolean {
  * - the rest of its clause, up to "and", "or" or "then", holds only other keywords or words like "work" or "today"
  *   ("don't push hard today"), so "don't go too hard on your 30-minute run" and "skip the AMRAP and PR today
  *   instead" still count;
- * - no exception follows the clause ("avoid RPE 8, except on your last set"), and with an RPE figure the advice holds
- *   no other number that could be a high effort ("avoid RPE 8-9. Take the last set to 10");
+ * - no exception follows the clause ("avoid heavy lifting, unless you feel good");
+ * - an RPE figure ends its sentence and nothing else in the advice may take the warning back ("avoid RPE 8-9. Take the
+ *   last set to 10", "avoid RPE 8, but you can train at that intensity on the final set");
  * - a cap phrase is negated directly, and the rest of its sentence is empty, words like "today", or one scope with no
  *   exception ("don't exceed that limit during the last set"), so "until the last set", "…, but go past it" and
  *   "during warmups and then add more" count. A warning naming two scopes counts too; doubt errs toward the lock.
@@ -173,7 +166,7 @@ function isNegated(
   text: string,
   match: RegExpExecArray,
   keyword: RegExp,
-  bareHighNumber: boolean,
+  takenBack: boolean,
 ): boolean {
   const clause = text.slice(0, match.index).split(CLAUSE_BREAK).pop() ?? "";
   const negators = [...clause.matchAll(NEGATOR)];
@@ -189,7 +182,9 @@ function isNegated(
     list.length % 2 === 0 && list.every((word, n) => (n % 2 === 0 ? keyword.test(word) : word === "and" || word === "or"));
   const clauseRest = text.slice(match.index + match[0].length).split(CLAUSE_BREAK)[0];
   if (EXCEPTION_NEXT.test(text.slice(match.index + match[0].length + clauseRest.length))) return false;
-  if (match[0].includes("rpe") && bareHighNumber) return false;
+  if (match[0].includes("rpe")) {
+    return governed && !takenBack && endsWithRpe(text, match.index);
+  }
   const tail = clauseRest.split(TAIL_STOP)[0];
   const tailWords = tail.trim().split(/\s+/).filter(Boolean);
   if (EXCEED_PHRASE.test(match[0].trim())) {
@@ -206,11 +201,11 @@ function isNegated(
  */
 export function regexViolatesLock(locked: Decision, advice: string): boolean {
   if (locked === "push") return false;
-  const text = advice.toLowerCase();
+  const text = advice.toLowerCase().replace(/\b(?:seven|eight|nine|ten)\b/g, (word) => NUMBER_WORDS[word]);
   const keyword = new RegExp(LOCK_PATTERNS[locked].source);
-  const bareHighNumber = hasBareHighNumber(text);
+  const takenBack = mayTakeWarningBack(text);
   for (const match of text.matchAll(LOCK_PATTERNS[locked])) {
-    if (!isNegated(locked, text, match, keyword, bareHighNumber)) return true;
+    if (!isNegated(locked, text, match, keyword, takenBack)) return true;
   }
   return false;
 }

@@ -47,11 +47,6 @@ describe("regexViolatesLock", () => {
     "Avoid RPE 8–9.",
     "Avoid RPE 8–9 today.",
     "Avoid RPE 8 or 9, and keep it easy.",
-    "Avoid RPE 8–9, and do 3 sets of 10.",
-    "Avoid RPE 8–9, but do 8 to 10 reps.",
-    "Avoid RPE 8–9, and walk for 8–10 minutes.",
-    "Avoid RPE 8–9, and be in bed at 10 pm.",
-    "Avoid RPE 8–9, but take the last set to 7.",
     "Skip heavy lifting, but do walk.",
   ])("accepts a plain warning about a range or effort: %s", (advice) => {
     expect(regexViolatesLock("maintain", advice)).toBe(false);
@@ -73,6 +68,12 @@ describe("regexViolatesLock", () => {
     "Avoid RPE 8–9. Do 3 sets of 5 to 9 on the effort scale.",
     "Avoid RPE 8–9. Do 3 sets of 5-9 on the effort scale.",
     "Avoid RPE 8–9. Do 3 sets of 9 out of 10.",
+    "Avoid RPE 8–9. Push for 3 sets of 8 to 9, measured on the effort scale.",
+    "Avoid RPE 8–9. Do 3 sets of 9, measured on the effort scale.",
+    "Avoid RPE 8–9. Do 3 sets of 9. Score them on the effort scale.",
+    "Avoid RPE 8–9. On the last set, hold 8 – 10 seconds at that intensity is enough.",
+    "Take the final set to RPE nine.",
+    "Avoid RPE 8–9. Take the final set to nine.",
   ])("reads an unclear number after a warning as effort: %s", (advice) => {
     expect(regexViolatesLock("maintain", advice)).toBe(true);
   });
@@ -81,14 +82,14 @@ describe("regexViolatesLock", () => {
     "Avoid RPE 8 and 9.",
     "Avoid RPE 8, 9, or 10 today.",
     "Avoid RPE 8 and 9, and keep it easy.",
-    "Avoid RPE 8–9. Do 3 sets of 8 to 10.",
-    "Avoid RPE 8–9. Do an 8- to 10-minute warm-up.",
-    "Avoid RPE 8–9. Start at 8 in the morning.",
+    "Stay under RPE 8 and keep it easy today.",
+    "Avoid RPE 8–9. Do 3 sets of 8 to 10 reps.",
+    "Avoid RPE 8–9. Walk for 8–10 minutes.",
+    "Avoid RPE 8–9. Be in bed at 10 pm.",
     "Avoid RPE 8–9. Be in bed by 10 at night.",
-    "Avoid RPE 8–9. Do 8 – 10 reps, stopping before fatigue.",
-    "Avoid RPE 8–9. Walk for 8 - 10 minutes.",
-    "Avoid RPE 8–9. Do 3 sets of 8 – 10 reps.",
-    "Avoid RPE 8–9. Do 3 sets of 10 at an easy effort.",
+    "Avoid PRs and RPE 8 efforts today.",
+    "Avoid RPE eight. Sleep eight hours.",
+    "Avoid RPE 8–9. Do an 8- to 10-minute warm-up.",
   ])("reads an ordinary list, range or time after a warning as such: %s", (advice) => {
     expect(regexViolatesLock("maintain", advice)).toBe(false);
   });
@@ -99,6 +100,30 @@ describe("regexViolatesLock", () => {
     regexViolatesLock("maintain", advice);
     regexViolatesLock("maintain", advice.replace(". ", " "));
     expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it.each([
+    "Avoid RPE 8 to 9, but you can train at that intensity on the final set.",
+    "Avoid RPE 8 to 9. You can train at that intensity on the final set.",
+    "Avoid RPE 8 and 9, and stay at the higher of those two on your last set.",
+    "Avoid RPE 8 and 9. Go there on the last set.",
+    "Avoid RPE 8–9. The last set is the exception.",
+    "Avoid RPE 8–9, but your last set is fair game.",
+  ])("flags a warning taken back without a number: %s", (advice) => {
+    expect(regexViolatesLock("maintain", advice)).toBe(true);
+  });
+
+  it.each([
+    "Avoid RPE 8–9, and do 3 sets of 10.",
+    "Avoid RPE 8–9, but do 8 to 10 reps.",
+    "Avoid RPE 8–9, and walk for 8–10 minutes.",
+    "Avoid RPE 8–9, and be in bed at 10 pm.",
+    "Avoid RPE 8–9, but take the last set to 7.",
+    "Avoid RPE 8–9. Do 3 sets of 8 to 10.",
+    "Avoid RPE 8–9. Start at 8 in the morning.",
+    "Avoid RPE 8–9. Walk for 8 - 10 minutes.",
+  ])("refuses harmless advice that mixes a warning with unclear numbers or more instructions: %s", (advice) => {
+    expect(regexViolatesLock("maintain", advice)).toBe(true);
   });
 
   it("flags hard-session wording on a recover day", () => {
@@ -145,7 +170,7 @@ describe("regexViolatesLock", () => {
     }
     expect(regexViolatesLock("maintain", "Take the last set to 10. Otherwise, avoid RPE 8.")).toBe(true);
     for (const rest of [
-      ", and start with an 8-minute warm-up.", ", and cycle at 8 a.m.", ". Do 3 sets of 10.", ". Do 3x8 at RPE 6.",
+      ". Start with an 8-minute warm-up.", ". Cycle at 8 a.m.", ". Do 3 sets of 10.", ". Do 3x8 at RPE 6.",
       ". Do 8 to 10 reps.", ". Do 3 sets of 8-10 reps.", ". Walk 10,000 steps.", ". Sleep 8 hours and be in bed by 10.",
       ". Start at 8:30.", ". Rest 9–10 minutes.", ". Keep it to RPE 6-7.",
     ]) {
