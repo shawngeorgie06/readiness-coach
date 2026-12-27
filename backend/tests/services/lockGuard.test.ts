@@ -56,9 +56,28 @@ describe("regexViolatesLock", () => {
     "Target RPE ≥ 8 for the final set.",
     "Your RPE should reach 7 to 8 by the end.",
     "Do five RPE 7–8 reps.",
+    "Do 8 RPE for 6 reps.",
+    "Avoid **8.5** RPE today.",
+    "Do four RPE ≥ 8 reps.",
+    "Keep most sets at RPE 6 or 7, with 8 on the last set.",
+    "Warm up at RPE 6; finish at 9.",
+    "Aim for RPE 7+ on the final set.",
+    "Aim for RPE 7½ on the final set.",
+    "Set your effort to R.P.E. 8.",
   ])("refuses any RPE figure over 7, warnings included: %s", (advice) => {
     expect(regexViolatesLock("maintain", advice)).toBe(true);
     expect(regexViolatesLock("recover", advice)).toBe(true);
+  });
+
+  it.each([
+    "Walk at an easy RPE for 8–10 minutes.",
+    "Work at 6 out of 10 RPE.",
+    "Avoid one-rep max attempts today.",
+    "Do 3 sets of 8 at RPE 6.",
+    "Do 8-10 easy reps at RPE 6, then walk 10,000 steps.",
+    "Row 8x500 at RPE 6 before 9:30.",
+  ])("leaves other numbers near RPE alone: %s", (advice) => {
+    expect(regexViolatesLock("maintain", advice)).toBe(false);
   });
 
   it("accepts spelled-out numbers that are not a high effort", () => {

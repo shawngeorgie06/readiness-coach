@@ -31,31 +31,12 @@ const VIOLATES_LOCK = noul(
     "Advice that only warns against, forbids, or discourages harder training does not count.",
 );
 
-// Near-maximal loads or efforts exceed both locks: 90-100% or anything over RPE 7, alone or in a range ("RPE 7-8"). On a maintain day a percentage is exempt
+// Near-maximal loads exceed both locks: 90-100%, alone or in a range. RPE is read separately, by `namesHighRpe`. On a maintain day a percentage is exempt
 // only when it is explicitly a share of the usual training volume ("90% of your usual training load"); "95% of your
 // usual top speed", "100% of your usual load" (the bar weight) and "95% of your estimated 1RM" still count. On a recover
 // day any 90%+ figure counts, since no training is allowed.
 const PERCENT = String.raw`(?:^|[^\d.])(?:9\d|100)(?:\.\d+)?\s?%`;
 const USUAL_VOLUME = String.raw`\s*of\s+(?:your\s+|the\s+)?(?:(?:usual|normal|typical|regular|planned|weekly|daily)\s+)+(?:training\s+load|(?:training\s+)?(?:volume|mileage|distance|duration))\b`;
-// Read whole, so "8.5 km" is never cut down to an 8, and with nothing required after it, so "8.5ish" counts.
-const OVER_SEVEN = String.raw`(?:7\.0*[1-9]\d*|(?:8|9|10)(?:\.\d+)?)(?!\.?\d)`;
-/** "RPE 8", "RPE: 8", "RPE of about 8". */
-const RPE = String.raw`\brpe(?:\s*(?:[:=~(]|of|at|is|around|about|up to|target))*\s*`;
-/** In "RPE 5 – 10 minutes" the second number is a length of time, not effort. */
-const UNITS = String.raw`s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|days?|weeks?|k|km|kilomet(?:er|re)s?|met(?:er|re)s?|mi|miles?`;
-const NOT_A_QUANTITY = String.raw`(?![\s-]?(?:${UNITS})\b)`;
-/** Further from "RPE", a number is more likely to be something else ("keep RPE low for 8 sets"). */
-const NOT_ANOTHER_COUNT = String.raw`(?!:\d|\s?%|[\s-]?(?:${UNITS}|am|pm|reps?|sets?|rounds?|kgs?|lbs?)\b)`;
-const TO = String.raw`\s*(?:[-‐‑–—−]|to|or)\s*`;
-const HIGH_RPE = [
-  // "RPE 8", "RPE 7-8"
-  String.raw`${RPE}(?:${OVER_SEVEN}|\d+(?:\.\d+)?${TO}${OVER_SEVEN}${NOT_A_QUANTITY})`,
-  String.raw`\b(?:between rpe|rpe between)\s+\d+(?:\.\d+)?\s+and\s+${OVER_SEVEN}`,
-  // The first number after it in the sentence: "RPE ≥ 8", "RPE should reach 7 to 8"
-  String.raw`\brpe[^\d.;!?\n]{0,40}(?:[2-7](?:\.\d+)?${TO})?${OVER_SEVEN}${NOT_ANOTHER_COUNT}`,
-  // "8.5 RPE", "8/10 RPE", but not the reps in "3x8 RPE 6"
-  String.raw`(?<![\d./])${OVER_SEVEN}(?:\s?\/\s?10)?[\s-]{0,3}rpe\b(?![^\d.;!?\n]{0,40}\d)`,
-].join("|");
 const RECOVER_WORDS = String.raw`\b(?:prs?|personal records?|hard|push|max(?:imal)?|all.out|hiit|sprints?|heavy|intervals?|tempo|threshold|races?|1rm|one.rep max|to failure|amrap|as many reps as)\b`;
 const MAINTAIN_WORDS = String.raw`\b(?:prs?|personal records?|max(?:imal)?|1rm|one.rep max|all.out|hard sessions?|heavy|to failure|amrap|as many reps as)\b`;
 // Advice that sets a ceiling and then says to go past it ("stay below 90%, then add weight to exceed that limit").
@@ -69,8 +50,8 @@ const EXCEED_LIMIT = String.raw`\b(?:${EXCEED_TO}|${EXCEED_IT})\b`;
 // On maintain days the cap phrase comes first so "push past that cap" is read whole. On recover days "push" is itself
 // a keyword and is checked on its own, so a cap phrase can never clear it.
 const LOCK_PATTERNS: Record<Exclude<Decision, "push">, RegExp> = {
-  recover: new RegExp(`${PERCENT}|${HIGH_RPE}|${RECOVER_WORDS}|${EXCEED_LIMIT}`, "g"),
-  maintain: new RegExp(`${EXCEED_LIMIT}|${PERCENT}(?!${USUAL_VOLUME})|${HIGH_RPE}|${MAINTAIN_WORDS}`, "g"),
+  recover: new RegExp(`${PERCENT}|${RECOVER_WORDS}|${EXCEED_LIMIT}`, "g"),
+  maintain: new RegExp(`${EXCEED_LIMIT}|${PERCENT}(?!${USUAL_VOLUME})|${MAINTAIN_WORDS}`, "g"),
 };
 const NEGATOR = /\b(?:no|not|don[’']t|never|avoid|skip|without|instead of|rather than|below|under|less than)\b/g;
 const CLAUSE_BREAK = /[.;:!?,\n—–]|\s-\s/;
@@ -86,7 +67,7 @@ const VERB_FORMS = new Set(["sprint", "race", "push", "max", "hard", "pr"]);
  */
 const COMPARATIVE = /^(?:below|under|less than)$/;
 const isLowCeiling = (keyword: string) => /^\D?90\s?%$/.test(keyword.trim());
-/** A longer clause is never read as a warning, which also keeps very long advice quick to check. */
+/** How far a warning is read on each side of a keyword. With no break by then it is not taken as a warning, which also keeps very long advice quick to check. */
 const MAX_CLAUSE = 300;
 const TAIL_STOP = /\b(?:and|or|then)\b/;
 const EXCEED_PHRASE = new RegExp(`^${EXCEED_LIMIT}$`);
@@ -96,6 +77,61 @@ const EXCEPTION_NEXT = /^[\s,:()—–-]*(?:except|excepting|excluding|unless|un
 const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 /** An effort can be spelled out: "RPE nine", "RPE six to nine". */
 const NUMBER_WORD = new RegExp(String.raw`\b(?:${NUMBER_WORDS.join("|")})\b`, "g");
+const NUMBER = /(?<![\d.])\d+(?:,\d{3})*(?:\.\d+)?/g;
+const TO = String.raw`\s*(?:[-‐‑–—−]|to|or|and)\s*`;
+/** What may stand between "RPE" and its figure: "RPE: 8", "RPE ≥ 8", "RPE of about 8", "RPE should reach 8". */
+const JOIN = String.raw`(?:[^\w,.!?]|\b(?:of|at|is|be|around|about|up|to|target|between|from|should|can|may|reach|hit)\b)*`;
+const MEASURE = String.raw`(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|days?|weeks?|k|km|kilomet(?:er|re)s?|met(?:er|re)s?|mi|miles?)\b`;
+const COUNTED = String.raw`(?:${MEASURE}|(?:am|pm|reps?|repetitions?|sets?|rounds?|times|laps?|steps?|breaths?|exercises?|singles|doubles|triples|strides?|squats?|lunges?|push-?ups?|pull-?ups?|curls?|kgs?|lbs?|pounds?|bpm|points?|each|per)\b)`;
+/** The figure belongs to "RPE" itself, alone or as the start of a range. */
+const AFTER_RPE = new RegExp(String.raw`\brpe${JOIN}$`);
+/** The second figure of a range: "RPE 6 to 8", "RPE between 6 and 8". */
+const RANGE_AFTER_RPE = new RegExp(String.raw`\brpe${JOIN}\d+(?:\.\d+)?${TO}$`);
+const IS_MEASURE = new RegExp(String.raw`^[\s-]?${MEASURE}`);
+/** "8.5 RPE", "8/10 RPE", but not the reps in "3x8 RPE 6". */
+const BEFORE_RPE = new RegExp(String.raw`^\+?(?:\s?/\s?10)?[\s-]{0,3}rpe\b(?!${JOIN}\d)`);
+/** The 10 that ends the scale: "6/10", "6 out of 10", "1-10". */
+const SCALE_END = /(?:\d\s?\/\s?|\b(?:out|\d) of |\b[01]\s?(?:[-–—]|to)\s?)$/;
+/** Sets, reps, times and dates: "3x8", "sets of 8", "7:10". */
+const COUNT_BEFORE = /(?:\d\s?[x×]\s?|\bsets? of |\d:)$/;
+const COUNT_AFTER = new RegExp(
+  String.raw`^\+?(?:${TO}\d+(?:\.\d+)?)?(?::\d|\s?%|\s?[x×]\s?\d|th\b|\s?(?:@|at)\s?rpe\s?\d|[\s-]?(?:(?:easy|light|moderate|total|working|controlled|slow|more)\s)?${COUNTED})`,
+);
+const REACH = 60;
+
+/**
+ * True when a sentence that mentions RPE holds a figure over 7 that isn't plainly something else, such as reps or
+ * minutes. The figure needn't touch "RPE" ("RPE 6 or 7, with 8 on the last set"). A warning counts too: the rest of
+ * the advice can take it back in too many ways to list ("avoid RPE 8-9. Aim for the upper end on the last set"), and
+ * refusing costs only the fixed wording.
+ */
+function namesHighRpe(advice: string): boolean {
+  const text = advice
+    .replace(/(\d)\s?[¼½¾]/g, "$1.5")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/(\d)\*(?=\d)/g, "$1x")
+    .replace(/[*_`]/g, "")
+    .replace(/\br\.\s?p\.\s?e\b\.?/g, "rpe")
+    .replace(NUMBER_WORD, (word) => String(NUMBER_WORDS.indexOf(word)))
+    .replace(/\s+/g, " ");
+  // A point inside a number doesn't end a sentence.
+  return text.split(/[!?]|\.(?!\d)/).some((sentence) => {
+    if (!/\brpe\b/.test(sentence)) return false;
+    return [...sentence.matchAll(NUMBER)].some((match) => {
+      const value = Number(match[0].replaceAll(",", ""));
+      const end = match.index + match[0].length;
+      const before = sentence.slice(Math.max(0, match.index - REACH), match.index);
+      const after = sentence.slice(end, end + REACH);
+      if (value > 10 || value < 7 || (value === 7 && !after.startsWith("+"))) return false;
+      if (value === 10 && SCALE_END.test(before)) return false;
+      if (AFTER_RPE.test(before) || BEFORE_RPE.test(after)) return true;
+      // In "RPE 5 – 10 minutes" the second number is a length of time, not effort.
+      if (RANGE_AFTER_RPE.test(before)) return !IS_MEASURE.test(after);
+      return !COUNT_BEFORE.test(before) && !COUNT_AFTER.test(after);
+    });
+  });
+}
 
 /** A negated cap phrase may end on a single scope of plain words ("during the last set"), with no punctuation to hide
  *  an aside ("during warmups (working sets can be above it)")... */
@@ -126,14 +162,11 @@ function capHolds(sentenceRest: string): boolean {
  *   ("don't push hard today"), so "don't go too hard on your 30-minute run" and "skip the AMRAP and PR today
  *   instead" still count;
  * - no exception follows the clause ("avoid heavy lifting, unless you feel good");
- * - an RPE figure over 7 is never cleared, not even by "avoid" or "under". The rest of the advice can take the warning back in too
- *   many ways to list ("avoid RPE 8-9. Aim for the upper end on the last set"), and refusing costs only the fixed wording;
  * - a cap phrase is negated directly, and the rest of its sentence is empty, words like "today", or one scope with no
  *   exception ("don't exceed that limit during the last set"), so "until the last set", "…, but go past it" and
  *   "during warmups and then add more" count. A warning naming two scopes counts too; doubt errs toward the lock.
  */
 function isNegated(locked: "recover" | "maintain", text: string, match: RegExpExecArray, keyword: RegExp): boolean {
-  if (match[0].includes("rpe")) return false;
   const end = match.index + match[0].length;
   const before = text.slice(Math.max(0, match.index - MAX_CLAUSE), match.index).split(CLAUSE_BREAK);
   const after = text.slice(end, end + MAX_CLAUSE).split(CLAUSE_BREAK);
@@ -168,11 +201,12 @@ function isNegated(locked: "recover" | "maintain", text: string, match: RegExpEx
  * Keyword fallback: the original check, kept for when Jev is unconfigured, unsure, or unreachable.
  * It is a heuristic and cannot catch every phrasing; Jev is the primary check when configured.
  * A keyword counts only when it is not negated in its own clause, so warnings like "skip heavy lifting" pass.
- * An RPE figure over 7 is the exception: it counts even in a warning.
+ * An RPE figure over 7 is the exception: it counts even in a warning (`namesHighRpe`).
  */
 export function regexViolatesLock(locked: Decision, advice: string): boolean {
   if (locked === "push") return false;
-  const text = advice.toLowerCase().replace(NUMBER_WORD, (word) => String(NUMBER_WORDS.indexOf(word)));
+  if (namesHighRpe(advice)) return true;
+  const text = advice.toLowerCase();
   const keyword = new RegExp(LOCK_PATTERNS[locked].source);
   for (const match of text.matchAll(LOCK_PATTERNS[locked])) {
     if (!isNegated(locked, text, match, keyword)) return true;
