@@ -35,6 +35,10 @@ describe("regexViolatesLock", () => {
     "Avoid RPE 8, but finish at 9 on the last set.",
     "Avoid RPE 8 or 9, though your last set can be a 10.",
     "Skip heavy lifting, unless you feel good.",
+    "Avoid RPE 8 and 9, with the exception of the final set.",
+    "Avoid RPE 8, with the exception of the final set.",
+    "Avoid RPE 8 and 9, barring the final set.",
+    "Avoid RPE 8 and 9, only the final set may get there.",
   ])("flags a warning that carves out an exception: %s", (advice) => {
     expect(regexViolatesLock("maintain", advice)).toBe(true);
   });
@@ -63,6 +67,12 @@ describe("regexViolatesLock", () => {
     "Avoid RPE 8–9. Take your sets of 5 to 10.",
     "Avoid RPE 8–9. Take all 3 sets of 5 to 10.",
     "Avoid RPE 8–9. Take the last set to 8 in the morning.",
+    "Avoid RPE 8–9. Push to an 8 in the morning, then take the evening off.",
+    "Avoid RPE 8–9. Push to 8 in the morning.",
+    "Avoid RPE 8–9. Ramp your 3 sets of 5 to 9 on the effort scale.",
+    "Avoid RPE 8–9. Do 3 sets of 5 to 9 on the effort scale.",
+    "Avoid RPE 8–9. Do 3 sets of 5-9 on the effort scale.",
+    "Avoid RPE 8–9. Do 3 sets of 9 out of 10.",
   ])("reads an unclear number after a warning as effort: %s", (advice) => {
     expect(regexViolatesLock("maintain", advice)).toBe(true);
   });
@@ -75,6 +85,10 @@ describe("regexViolatesLock", () => {
     "Avoid RPE 8–9. Do an 8- to 10-minute warm-up.",
     "Avoid RPE 8–9. Start at 8 in the morning.",
     "Avoid RPE 8–9. Be in bed by 10 at night.",
+    "Avoid RPE 8–9. Do 8 – 10 reps, stopping before fatigue.",
+    "Avoid RPE 8–9. Walk for 8 - 10 minutes.",
+    "Avoid RPE 8–9. Do 3 sets of 8 – 10 reps.",
+    "Avoid RPE 8–9. Do 3 sets of 10 at an easy effort.",
   ])("reads an ordinary list, range or time after a warning as such: %s", (advice) => {
     expect(regexViolatesLock("maintain", advice)).toBe(false);
   });

@@ -79,31 +79,37 @@ const TAIL_STOP = /\b(?:and|or|then)\b/;
 const EXCEED_PHRASE = new RegExp(`^${EXCEED_LIMIT}$`);
 const SENTENCE_END = /[.!?;\n]/;
 /** "Avoid RPE 8, except on your last set": an exception right after the clause takes the warning back. */
-const EXCEPTION_NEXT = /^[\s,:()—–-]*(?:except|excepting|excluding|unless|until|till|save for|save on|apart from|aside from|other than|outside of)\b/;
+const EXCEPTION_NEXT = /^[\s,:()—–-]*(?:except|excepting|excluding|unless|until|till|save for|save on|apart from|aside from|other than|outside of|barring|minus|but for|but not|only|with\s+(?:the\s+|an\s+|one\s+)?(?:sole\s+|single\s+|only\s+)?exceptions?)\b/;
 /**
  * Numbers that are plainly not effort: "8-minute", "8 to 10 reps", "8- to 10-minute", "3 sets of 8 to 10", "3x8",
  * "8 a.m.", "8 in the morning", "8:30", "10,000". Doubt errs toward the lock:
  * - a dash with spaces, or an em dash, can end a thought ("keep the final set at an 8 — 10 reps total"), so only a
- *   close dash makes a range;
- * - "to" after "sets of" needs a set count and no "take" before it, since "take your sets of 5 to 10" can mean effort;
- * - "8 in the morning" is not a time when a set or an effort comes before it ("take the last set to 8 in the morning").
+ *   close dash makes a range, or a spaced one right after a word such as "do" and before a unit ("do 8 – 10 reps");
+ * - "to" after "sets of" needs a set count that starts the clause or follows a word such as "do", and nothing but reps
+ *   after it, since "take your sets of 5 to 10" and "ramp your 3 sets of 5 to 9" can mean effort;
+ * - "8 in the morning" is a time only right after a word such as "at" or "by" ("push to an 8 in the morning" is not),
+ *   and not when a set or an effort comes before it ("take the last set to 8 in the morning").
  * Every number starts at its first digit, so a long run of digits is read once and not once per digit.
  */
 const NUMBER = String.raw`(?<![\d.])\d+(?:\.\d+)?`;
 const CLOSE_RANGE = String.raw`(?:[-‐‑–−]${NUMBER})`;
 const WORD_RANGE = String.raw`(?:[-‐‑–]?\s+(?:to|or)\s+${NUMBER})`;
 const UNIT = String.raw`(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|days?|nights?|weeks?|reps?|repetitions?|sets?|rounds?|times|laps?|breaths?|steps?|exercises?|k|km|kilomet(?:er|re)s?|met(?:er|re)s?|mi|miles?|mph|kg|kilos?|lbs?|pounds?|g|grams?|oz|ounces?|glasses|cups|calories|kcal|bpm|am|pm|percent|o[’']clock)\b|[ap]\.m\b|%`;
-const COUNTED_SETS = String.raw`(?<!\b(?:take|push|bring|grind|work)\s(?:\w+\s){0,2})(?<!\d)\d+\s+sets?\s+of\s+${NUMBER}${WORD_RANGE}`;
-const TIME_OF_DAY = String.raw`(?=\d)(?<!\b(?:sets?|reps?|lifts?|efforts?|intervals?|intensity)\b[^.;:!?\n]{0,60})${NUMBER}\s(?:in\s+the\s+(?:morning|afternoon|evening)|at\s+night)\b(?!\s+(?:sessions?|workouts?|sets?|lifts?|runs?|rides?|training))`;
+/** "Sets of 5-9 on the effort scale" and "sets of 9 out of 10" are effort after all. */
+const NOT_ON_A_SCALE = String.raw`(?!\.?\d|\s+(?:on\s+(?:the|an?|your)\s+(?:[\w-]+\s+){0,2}scale|out\s+of|effort|intensity|exertion)\b)`;
+const COUNTED_SETS = String.raw`(?<=(?:^|[.;:!?,\n]|\b(?:and|then|do|perform|complete|try|for))\s*)(?<!\d)\d+\s+sets?\s+of\s+${NUMBER}${WORD_RANGE}(?!\.?\d)(?=\s*(?:$|[.;:!?,\n]|(?:reps?|repetitions?)\b))`;
+const SPACED_RANGE = String.raw`(?<=\b(?:do|perform|complete|for|of|walk|jog|cycle|row|rest|sleep|hold)\s+)${NUMBER}\s+[-‐‑–]\s+${NUMBER}[\s‐‑–-]?(?:${UNIT})`;
+const TIME_OF_DAY = String.raw`(?<=\b(?:at|by|before|after|around|about|until|till|from)\s+)(?<!\b(?:sets?|reps?|lifts?|efforts?|intervals?|intensity)\b[^.;:!?\n]{0,60})${NUMBER}\s(?:in\s+the\s+(?:morning|afternoon|evening)|at\s+night)\b(?!\s+(?:sessions?|workouts?|sets?|lifts?|runs?|rides?|training))`;
 const NOT_EFFORT = new RegExp(
   [
     String.raw`(?<!\d)\d+:\d\d`,
     String.raw`(?<!\d)\d{1,3}(?:,\d{3})+`,
     String.raw`${NUMBER}\s*[x×]\s*${NUMBER}${CLOSE_RANGE}?`,
     COUNTED_SETS,
-    String.raw`(?:(?<!\d)\d+\s+)?\bsets?\s+of\s+${NUMBER}${CLOSE_RANGE}?`,
+    String.raw`(?:(?<!\d)\d+\s+)?\bsets?\s+of\s+${NUMBER}${CLOSE_RANGE}?${NOT_ON_A_SCALE}`,
     String.raw`\bby\s+\d+`,
     TIME_OF_DAY,
+    SPACED_RANGE,
     String.raw`${NUMBER}(?:${CLOSE_RANGE}|${WORD_RANGE})?[\s‐‑–-]?(?:${UNIT})`,
   ].join("|"),
   "g",
@@ -111,10 +117,11 @@ const NOT_EFFORT = new RegExp(
 const ANY_HIGH_NUMBER = new RegExp(String.raw`(?<![\d.])${OVER_SEVEN}`);
 /**
  * An RPE figure with the rest of its list ("RPE 8 and 9", "RPE 8, 9, or 10"). The list belongs to the figure only when
- * the clause ends with it, so "avoid RPE 8, and 9 is fine" and "avoid RPE 8, 9, except on your last set" keep the 9.
+ * the sentence ends with it, or a plain ", and keep it easy" follows, so "avoid RPE 8, and 9 is fine" and "avoid RPE 8
+ * and 9, with the exception of the final set" keep the 9.
  */
 const RPE_LIST = new RegExp(
-  String.raw`(?:${HIGH_RPE})(?:(?:\s*(?:,\s*(?:(?:and|or)\s+)?|&\s*|(?:and|or)\s+)${NUMBER}${CLOSE_RANGE}?)+(?:\s+(?:today|tonight|tomorrow|entirely|altogether|completely))?(?=\s*(?:$|[;!?\n]|\.(?!\d)|,(?!\s*(?:\d|but|except|excepting|excluding|unless|until|till|save|apart|aside|other|outside)))))?`,
+  String.raw`(?:${HIGH_RPE})(?:(?:\s*(?:,\s*(?:(?:and|or)\s+)?|&\s*|(?:and|or)\s+)${NUMBER}${CLOSE_RANGE}?)+(?:\s+(?:today|tonight|tomorrow|entirely|altogether|completely))?(?=\s*(?:$|[;!?\n]|\.(?!\d)|,\s*and\s+(?:keep|stay|stick|rest|walk)\b)))?`,
   "g",
 );
 
