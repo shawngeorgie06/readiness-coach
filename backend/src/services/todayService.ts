@@ -631,10 +631,11 @@ export async function getReadinessHistory(
     .map((score) => [score.date.toISOString().slice(0, 10), score] as const)
     .filter(([iso, score]) => inputs.get(iso)?.hrvMs != null || !scoredMissingHrvAsZero(score.drivers)));
 
-  // A pending night has no point of its own: scoring it would score the day before instead, alongside that day's own turn.
+  // A pending night has no point of its own, even if a read with another time zone has already saved a score for it.
+  const settled = dates.filter((iso) =>
+    !nightIsPending(sleepWindowForDate(dateStart(iso), tzOffsetMinutes).end, inputs.get(iso)?.sleepHours ?? 0));
   // A first read can have a whole quarter to score, so days run a few at a time.
-  const toScore = dates.filter((iso) => !stored.has(iso)
-    && !nightIsPending(sleepWindowForDate(dateStart(iso), tzOffsetMinutes).end, inputs.get(iso)?.sleepHours ?? 0));
+  const toScore = settled.filter((iso) => !stored.has(iso));
   const scored = new Map<string, Awaited<ReturnType<typeof computeScore>>>();
   for (let index = 0; index < toScore.length; index += SCORES_AT_ONCE) {
     await Promise.all(toScore.slice(index, index + SCORES_AT_ONCE).map(async (iso) => {
@@ -643,7 +644,7 @@ export async function getReadinessHistory(
   }
 
   const data: ReadinessHistoryPoint[] = [];
-  for (const iso of dates) {
+  for (const iso of settled) {
     const row = stored.get(iso);
     const dayInputs = inputs.get(iso) ?? { sleepHours: null, hrvMs: null, restingHrBpm: null, strain: 0 };
     if (row) {

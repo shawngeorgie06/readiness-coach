@@ -217,7 +217,7 @@ export async function generateAdvisorNote(
 }
 
 /** Saved with each note. Raise it when the wording or its checks change, so older notes are replaced on read. */
-const WORDING_VERSION = 1;
+const WORDING_VERSION = 2;
 
 function wordingIsCurrent(noteJson: unknown): boolean {
   return (noteJson as { wordingVersion?: unknown } | null)?.wordingVersion === WORDING_VERSION;
@@ -254,13 +254,21 @@ export async function getAdvisorNote(userId: string, date: Date, today: AdvisorC
     : { ...buildTemplateNote({ decision, drivers: allDrivers(today) }), source: "template" as const };
   const { source, ...body } = generated;
   const noteJson = { ...body, wordingVersion: WORDING_VERSION, ...(caution == null ? {} : { caution }) };
-  await prisma.advisorNote.upsert({
-    where: { userId_date: { userId, date } },
-    // Store the deterministic decision separately from a note that may choose to be more conservative.
-    create: { userId, date, decision: today.decision, noteJson, source },
-    update: { decision: today.decision, noteJson, source },
+  // Store the deterministic decision separately from a note that may choose to be more conservative.
+  if (existing != null) {
+    await prisma.advisorNote.update({
+      where: { userId_date: { userId, date } },
+      data: { decision: today.decision, noteJson, source },
+    });
+    return generated;
+  }
+  // Two first reads can each generate a note. The first one saved is the day's note, and the other read returns it too,
+  // so a cautious note already shown is never replaced by a harder one.
+  const { count } = await prisma.advisorNote.createMany({
+    data: [{ userId, date, decision: today.decision, noteJson, source }],
+    skipDuplicates: true,
   });
-  return generated;
+  return count === 1 ? generated : getAdvisorNote(userId, date, today);
 }
 
 export class CoachUnavailableError extends Error {

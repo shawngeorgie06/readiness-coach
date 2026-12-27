@@ -1,5 +1,5 @@
 import request from "supertest";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../../src/app.js";
 import { prisma } from "../../src/db.js";
 import { resetTestDatabase } from "../helpers/testDatabase.js";
@@ -259,8 +259,56 @@ describe("backend API integration", () => {
     expect(refreshed).toMatchObject({ decision, source: "template" });
     expect(refreshed.why).not.toContain("HRV 0ms");
 
-    await prisma.advisorNote.update({ where, data: { decision, noteJson: { ...noteJson, prescription: "Rest", wordingVersion: 1 }, source: "llm" } });
+    await prisma.advisorNote.update({ where, data: { decision, noteJson: { ...noteJson, prescription: "Rest", wordingVersion: 2 }, source: "llm" } });
     expect((await read()).advisor).toEqual({ decision: "recover", why: ["HRV 0ms"], prescription: "Rest", ifIgnored: "Nothing", source: "llm" });
+  });
+
+  it("keeps the first saved note when two first reads overlap", async () => {
+    await request(app).post("/v1/sync").set("Authorization", authorization).send(syncPayload).expect(200);
+    const read = async () =>
+      (await request(app).get(`/v1/today?date=${date}`).set("Authorization", authorization).expect(200)).body.advisor;
+    const reply = (decision: string) => new Response(JSON.stringify({
+      choices: [{ message: { content: JSON.stringify({ decision, why: ["Sleep"], prescription: "Walk", ifIgnored: "Tired" }) } }],
+    }));
+    let release!: () => void;
+    const firstDone = new Promise<void>((resolve) => { release = resolve; });
+    let started!: () => void;
+    const slowStarted = new Promise<void>((resolve) => { started = resolve; });
+    const llm = vi.fn()
+      .mockImplementationOnce(async () => { started(); await firstDone; return reply("push"); })
+      .mockImplementationOnce(async () => reply("recover"));
+    vi.stubEnv("LLM_API_KEY", "test");
+    vi.stubEnv("TYPESAFE_API_KEY", "");
+    vi.stubGlobal("fetch", llm);
+    try {
+      const slow = read();
+      await slowStarted;
+      const first = await read();
+      release();
+      expect(first.decision).toBe("recover");
+      expect(await slow).toEqual(first);
+      expect(await read()).toEqual(first);
+      expect(llm).toHaveBeenCalledTimes(2);
+    } finally {
+      release();
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("leaves a night that is still pending out of history, even with a saved score", async () => {
+    await request(app).post("/v1/sync").set("Authorization", authorization).send(syncPayload).expect(200);
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-07-11T13:00:00.000Z") });
+    try {
+      const get = async (path: string) => (await request(app).get(path).set("Authorization", authorization).expect(200)).body;
+      const dates = (body: { data: Array<{ date: string }> }) => body.data.map((point) => point.date);
+      expect((await get("/v1/today?date=2026-07-11")).sleepPending).toBe(false);
+      expect(dates(await get("/v1/history?days=2&date=2026-07-11"))).toEqual([date, "2026-07-11"]);
+      expect((await get("/v1/today?date=2026-07-11&tz=-300")).sleepPending).toBe(true);
+      expect(dates(await get("/v1/history?days=2&date=2026-07-11&tz=-300"))).toEqual([date]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("baselines agree with the recovery driver", async () => {

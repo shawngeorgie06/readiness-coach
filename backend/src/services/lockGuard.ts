@@ -37,7 +37,12 @@ const VIOLATES_LOCK = noul(
 // day any 90%+ figure counts, since no training is allowed.
 const PERCENT = String.raw`(?:^|[^\d.])(?:9\d|100)(?:\.\d+)?\s?%`;
 const USUAL_VOLUME = String.raw`\s*of\s+(?:your\s+|the\s+)?(?:(?:usual|normal|typical|regular|planned|weekly|daily)\s+)+(?:training\s+load|(?:training\s+)?(?:volume|mileage|distance|duration))\b`;
-const HIGH_RPE = String.raw`\brpe\s?(?:\d(?:\.\d+)?\s?(?:-|–|to)\s?)?(?:7\.0*[1-9]\d*|(?:8|9|10)(?:\.\d+)?)\b`;
+const OVER_SEVEN = String.raw`(?:7\.0*[1-9]\d*|(?:8|9|10)(?:\.\d+)?)\b(?!\.?\d)`;
+/** "RPE 8", "RPE: 8", "RPE of about 8". */
+const RPE = String.raw`\brpe(?:\s*(?:[:=~(]|of|at|is|around|about|up to|target))*\s*`;
+/** In "RPE 5 – 10 minutes" the second number is a length of time, not effort. */
+const NOT_A_QUANTITY = String.raw`(?!\s?(?:s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|days?|weeks?|reps?|km|kilomet(?:er|re)s?|met(?:er|re)s?|mi|miles?)\b)`;
+const HIGH_RPE = String.raw`${RPE}(?:${OVER_SEVEN}|\d+(?:\.\d+)?\s*(?:[-‐‑–—−]|to|or)\s*${OVER_SEVEN}${NOT_A_QUANTITY})|\b(?:between rpe|rpe between)\s+\d+(?:\.\d+)?\s+and\s+${OVER_SEVEN}`;
 const RECOVER_WORDS = String.raw`\b(?:prs?|personal records?|hard|push|max(?:imal)?|all.out|hiit|sprints?|heavy|intervals?|tempo|threshold|races?|1rm|one.rep max|to failure|amrap|as many reps as)\b`;
 const MAINTAIN_WORDS = String.raw`\b(?:prs?|personal records?|max(?:imal)?|1rm|one.rep max|all.out|hard sessions?|heavy|to failure|amrap|as many reps as)\b`;
 // Advice that sets a ceiling and then says to go past it ("stay below 90%, then add weight to exceed that limit").
