@@ -70,7 +70,7 @@ With the backend above running, open `http://127.0.0.1:5173`. The API accepts on
 
 ## iOS
 
-CI does not build or test the iOS app, so these runs are the only check. Run the commands from the repository root.
+CI does not run the iOS tests. It only builds the sideloadable IPA, and mostly after a merge to `main`, so these runs are the only check before merging. Run the commands from the repository root.
 
 Use a new simulator. An existing one can hold a real sign-in, and the app syncs as soon as it opens. Use the example secrets too. If this prints STOP, it has built nothing: `Secrets.swift` is someone's real file, so leave it alone and work in a fresh worktree.
 
