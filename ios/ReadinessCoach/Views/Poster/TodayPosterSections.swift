@@ -70,8 +70,8 @@ struct TodayTrendBlock: View {
     /// Sleep and readiness history load separately, so each series keeps its
     /// own entrance. The bars play when sleep arrives; the line waits until
     /// both have loaded so it never draws ahead of bars still to come.
-    @State private var barsEntrance: Double = 0
-    @State private var lineEntrance: Double = 0
+    @SwiftUI.State private var barsEntrance: Double = 0
+    @SwiftUI.State private var lineEntrance: Double = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
