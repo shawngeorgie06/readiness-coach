@@ -74,6 +74,82 @@ describe("buildTemplateNote", () => {
   });
 });
 
+describe("generateAdvisorNote wording", () => {
+  const context = (decision: AdvisorContext["decision"]): AdvisorContext => ({
+    decision,
+    pillars: {
+      sleep: { score: 60, drivers: [{ text: "Slept 6.5h" }] },
+      recovery: { score: 50, drivers: [] },
+      load: { score: 50, drivers: [] },
+    },
+    overridesApplied: [],
+    missing: [],
+  });
+  const llm = (note: AdvisorNoteBody): LlmClient => ({ chat: async () => JSON.stringify(note) });
+  const template = buildTemplateNote({ decision: "recover", drivers: ["Slept 6.5h"] });
+
+  it("replaces only the parts that exceed the decision", async () => {
+    const note = await generateAdvisorNote(
+      context("recover"),
+      llm({ decision: "recover", why: ["You slept less than usual"], prescription: "Do heavy squats", ifIgnored: "Go cycling for 45 minutes" }),
+      regexLockGuard,
+    );
+    expect(note).toEqual({
+      decision: "recover",
+      why: ["You slept less than usual"],
+      prescription: template.prescription,
+      ifIgnored: template.ifIgnored,
+      source: "llm",
+    });
+  });
+
+  it("checks reasons and consequences too", async () => {
+    const note = await generateAdvisorNote(
+      context("recover"),
+      llm({ decision: "recover", why: ["Fine", "Go hard anyway"], prescription: "Go cycling for 45 minutes", ifIgnored: "Try a PR today" }),
+      regexLockGuard,
+    );
+    expect(note.why).toEqual(template.why);
+    // The keyword check passes this one, so Recover advice never comes from the model.
+    expect(note.prescription).toBe(template.prescription);
+    expect(note.ifIgnored).toBe(template.ifIgnored);
+  });
+
+  it("checks against the note's own decision when it is more cautious", async () => {
+    const seen: string[] = [];
+    await generateAdvisorNote(
+      context("push"),
+      llm({ decision: "recover", why: ["a"], prescription: "b", ifIgnored: "c" }),
+      { violatesLock: async (locked) => { seen.push(locked); return false; } },
+    );
+    expect(seen).toEqual(["recover"]);
+  });
+
+  it("explains an override first and in plain words, to the reader and the model", async () => {
+    const capped = { ...context("maintain"), overridesApplied: ["missing_recovery_cap"], missing: ["hrv"] };
+    let sent = "";
+    const note = await generateAdvisorNote(capped, { chat: async ({ messages }) => { sent = JSON.stringify(messages); return "{}"; } });
+    expect(note.why[0]).toBe("A recovery reading is missing for this day, so the call can't be Push.");
+    expect(sent).toContain(note.why[0]);
+    expect(sent + JSON.stringify(note)).not.toContain("missing_recovery_cap");
+  });
+
+  it("adds the override to a model note that leaves it out", async () => {
+    const note = await generateAdvisorNote(
+      { ...context("maintain"), overridesApplied: ["missing_recovery_cap"], missing: ["hrv"] },
+      llm({ decision: "maintain", why: ["a", "b", "c", "d"], prescription: "Easy ride", ifIgnored: "Tired tomorrow" }),
+      { violatesLock: async () => false },
+    );
+    expect(note.source).toBe("llm");
+    expect(note.why).toEqual(["A recovery reading is missing for this day, so the call can't be Push.", "a", "b", "c"]);
+  });
+
+  it("leaves a push note alone", async () => {
+    const body: AdvisorNoteBody = { decision: "push", why: ["Rested"], prescription: "Hard session", ifIgnored: "Nothing" };
+    expect(await generateAdvisorNote(context("push"), llm(body), { violatesLock: async () => true })).toEqual({ ...body, source: "llm" });
+  });
+});
+
 describe("enforceAnswerDecisionLock", () => {
   it("replaces hard-session advice on a recover day, so the user never sees it", async () => {
     // Pin the regex guard so this never depends on TYPESAFE_API_KEY in the ambient environment.

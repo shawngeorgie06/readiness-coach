@@ -101,6 +101,16 @@ describe("computeReadiness", () => {
     expect(result.overridesApplied).toContain("hrv_rhr_stress");
   });
 
+  it("does not treat missing HRV as a drop when RHR is elevated", () => {
+    const result = computeReadiness({
+      ...healthy,
+      recovery: { hrvMs: null, hrvBaseline30dMs: 50, restingHrBpm: 60, restingHrBaseline30dBpm: 54 },
+    });
+
+    expect(result.overridesApplied).not.toContain("hrv_rhr_stress");
+    expect(result.decision).not.toBe("recover");
+  });
+
   it("forces recover on back-to-back high-strain days", () => {
     const result = computeReadiness({
       ...healthy,
@@ -125,5 +135,33 @@ describe("computeReadiness", () => {
     expect(result.calibrating).toBe(true);
     expect(result.decision).toBe("maintain");
     expect(result.overridesApplied).toContain("calibrating_cap");
+  });
+
+  it.each([
+    ["HRV", { hrvMs: null }],
+    ["resting heart rate", { restingHrBpm: null }],
+    ["both", { hrvMs: null, restingHrBpm: null }],
+  ])("caps a strong day at maintain when %s is missing", (_name, gap) => {
+    // Raised HRV or a lower pulse keeps the score itself in the push band.
+    const recovery = { ...healthy.recovery, hrvMs: 60, restingHrBpm: 50, ...gap };
+    const strong = { ...healthy, sleep: { ...healthy.sleep, sleepDebtHours: 0 }, recovery };
+    const result = computeReadiness(strong);
+
+    expect(result.readiness).toBeGreaterThanOrEqual(75);
+    expect(result.decision).toBe("maintain");
+    expect(result.overridesApplied).toEqual(["missing_recovery_cap"]);
+    expect(computeReadiness({ ...strong, meta: { ...healthy.meta, daysOfHistory: 5 } }).overridesApplied)
+      .toEqual(["calibrating_cap", "missing_recovery_cap"]);
+  });
+
+  it("does not raise or relabel a lower decision when a reading is missing", () => {
+    const result = computeReadiness({
+      ...healthy,
+      sleep: { ...healthy.sleep, durationHours: 4.5 },
+      recovery: { ...healthy.recovery, hrvMs: null },
+    });
+
+    expect(result.decision).toBe("recover");
+    expect(result.overridesApplied).toEqual(["sleep_under_5h"]);
   });
 });
